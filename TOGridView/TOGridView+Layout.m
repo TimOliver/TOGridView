@@ -101,6 +101,8 @@
     _cellLayoutGeneration++;
     [self invalidateCellPreparation];
     [self enumerateCellDictionary:self.visibleCells withBlock:^(NSInteger index, TOGridViewCell *cell) {
+        // Don't carry an in-flight animation (such as a drop) into the cell's next use.
+        [cell.layer removeAllAnimations];
         [cell removeFromSuperview];
         [self.recycledCells addObject:cell];
     }];

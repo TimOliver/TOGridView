@@ -623,4 +623,41 @@
     XCTAssertNil(dragged.superview);
     [self assertVisibleContent];
 }
+- (void)testInsertionAndReloadDuringADragEndTheDragFirst
+{
+    for (NSNumber *useInsertion in @[@YES, @NO]) {
+        [self setUp];
+        [self beginSelecting];
+        [self.grid selectCellAtIndex:7 animated:NO];
+        GridFakeTouch *touch = [self beginDraggingCellAtIndex:0];
+        [self moveTouch:touch toIndex:5];
+        if (useInsertion.boolValue) {
+            [self.items insertObject:@1000 atIndex:0];
+            XCTAssertNoThrow([self.grid insertCellAtIndex:0 animated:NO]);
+        } else {
+            [self.grid reloadGrid];
+        }
+        XCTAssertNil([self.grid valueForKey:@"draggingCell"]);
+        XCTAssertTrue(self.grid.scrollEnabled);
+        [self.grid layoutIfNeeded];
+        [self assertVisibleContent];
+        XCTAssertNoThrow([self endTouch:touch]);
+        XCTAssertEqualObjects(self.selectedItems, @[@7]);
+        [self assertVisibleContent];
+        [self tearDown];
+    }
+}
+- (void)testReloadingInsideDidMoveIsSafe
+{
+    [self.grid setEditing:YES animated:NO];
+    __weak typeof(self) weakSelf = self;
+    self.onMove = ^(NSInteger from, NSInteger to) { [weakSelf.grid reloadGrid]; };
+    GridFakeTouch *touch = [self beginDraggingCellAtIndex:0];
+    [self moveTouch:touch toIndex:5];
+    XCTAssertNoThrow([self endTouch:touch]);
+    XCTAssertEqualObjects(self.items[5], @0);
+    XCTAssertNil([self.grid valueForKey:@"draggingCell"]);
+    [self.grid layoutIfNeeded];
+    [self assertVisibleContent];
+}
 @end

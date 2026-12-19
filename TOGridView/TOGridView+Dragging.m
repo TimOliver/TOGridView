@@ -331,19 +331,25 @@
     if (!cell)
         return;
     
+    // A cell that is no longer displayed (for example, recycled by an update during
+    // this touch) has no index to report.
+    NSInteger touchedIndex = [self indexOfVisibleCell:cell];
+    
     //if we WEREN'T in edit mode, fire the delegate to say we tapped this cell (But make sure this cell didn't already fire a long press event)
     if (self.editing == NO)
     {
-        NSInteger index = [self indexOfVisibleCell:cell];
-        
-        if (_gridViewFlags.dataSourceCanHighlightCell) {
+        NSInteger index = touchedIndex;
+        if (index == NSNotFound) {
+            // Nothing to tap.
+        }
+        else if (_gridViewFlags.dataSourceCanHighlightCell) {
             if ([dataSource gridView:self canHighlightCellAtIndex:index])
                 [cell setHighlighted:YES animated:NO];
         }
         else
             [cell setHighlighted:YES animated:NO];
         
-        if (cell && _gridViewFlags.delegateDidTapCell)
+        if (index != NSNotFound && _gridViewFlags.delegateDidTapCell)
             [delegate gridView:self didTapCellAtIndex:index];
     }
     else //if we WERE editing
@@ -351,15 +357,16 @@
         //if there's no cell being dragged (ie, we just tapped a cell), set it to 'selected'
         if (self.draggingCell == nil)
         {
-            NSInteger index = [self indexOfVisibleCell:cell];
+            NSInteger index = touchedIndex;
             
             //unhighlight it
             [cell setHighlighted:NO animated:NO];
             
-            if (_gridViewFlags.dataSourceCanEditCell) {
-                if ([dataSource gridView:self canEditCellAtIndex:index] == NO)
-                    return;
-            }
+            BOOL canEdit = index != NSNotFound;
+            if (canEdit && _gridViewFlags.dataSourceCanEditCell)
+                canEdit = [dataSource gridView:self canEditCellAtIndex:index];
+            if (canEdit == NO)
+                return;
             
             NSNumber *cellIndexNumber = [NSNumber numberWithInteger:index];
             
@@ -396,42 +403,40 @@
         }
         else //if there IS a cell being dragged about, re-insert it back into the view layout
         {
+            TOGridViewCell *draggingCell = self.draggingCell;
             NSInteger previousIndex = self.draggingCellIndex;
             NSInteger newIndex      = self.draggingOverIndex;
             
-            if (_gridViewFlags.delegateDidMoveCell)
-                [delegate gridView:self didMoveCellAtIndex:previousIndex toIndex:newIndex];
-            
             //re-associate the cell with its new index
-            if ([self.visibleCells[@(self.draggingCellIndex)] isEqual:self.draggingCell])
-                [self.visibleCells removeObjectForKey:@(self.draggingCellIndex)];
+            if ([self.visibleCells[@(previousIndex)] isEqual:draggingCell])
+                [self.visibleCells removeObjectForKey:@(previousIndex)];
             
-            [self.visibleCells setObject:self.draggingCell forKey:@(newIndex)];
+            [self.visibleCells setObject:draggingCell forKey:@(newIndex)];
             
             //Grab the frame, reset the anchor point back to default (Which changes the frame to compensate), and then reapply the frame
-            CGRect frame = self.draggingCell.frame;
-            self.draggingCell.layer.anchorPoint = CGPointMake(0.5f,0.5f);
-            self.draggingCell.frame = frame;
+            CGRect frame = draggingCell.frame;
+            draggingCell.layer.anchorPoint = CGPointMake(0.5f,0.5f);
+            draggingCell.frame = frame;
             
             //Temporarily revert the transformation back to default, and make sure to properly resize the cell
             //(In case it's slightly longer/shorter due to padding issues)
-            CGAffineTransform transform = self.draggingCell.transform;
-            self.draggingCell.transform = CGAffineTransformIdentity;
+            CGAffineTransform transform = draggingCell.transform;
+            draggingCell.transform = CGAffineTransformIdentity;
             
-            frame = self.draggingCell.frame;
+            frame = draggingCell.frame;
             frame.size = [self sizeOfCellAtIndex:newIndex];
             
-            self.draggingCell.frame = frame;
-            self.draggingCell.transform = transform;
+            draggingCell.frame = frame;
+            draggingCell.transform = transform;
             
             //carry the selection along with the moved items
             [self moveSelectedCellFromIndex:previousIndex toIndex:newIndex];
             
             //animate it zipping back, and deselecting
-            [self setCell:self.draggingCell atIndex:newIndex dragging:NO animated:YES];
+            [self setCell:draggingCell atIndex:newIndex dragging:NO animated:YES];
             
             //unhighlight the cell
-            [self.draggingCell setHighlighted:NO animated:YES];
+            [draggingCell setHighlighted:NO animated:YES];
             
             //reset the cell handle for next time
             self.draggingCell       = nil;
@@ -443,6 +448,11 @@
             
             //enable the cell layout
             self.pauseCellLayout = NO;
+            
+            // Report the move only once the grid is consistent again: the delegate
+            // typically updates its model here, and may reload the grid.
+            if (_gridViewFlags.delegateDidMoveCell)
+                [delegate gridView:self didMoveCellAtIndex:previousIndex toIndex:newIndex];
         }
     }
     
@@ -494,15 +504,17 @@
     self.selectedCells = movedSelection;
 }
 
-- (void)cancelDraggingCell
+/* Put the dragged cell back and restore scrolling, without reloading. Returns NO if no cell was being dragged. */
+- (BOOL)endDraggingCell
 {
-    //if we're not currently dragging a cell, nothing to do here
-    if (self.draggingCell == nil)
-        return;
+    TOGridViewCell *cell = self.draggingCell;
+    if (cell == nil)
+        return NO;
     
     //reset the cell's properties
-    self.draggingCell.layer.anchorPoint = CGPointMake(0.5f, 0.5f);
-    [self setCell:self.draggingCell atIndex:self.draggingCellIndex dragging:NO animated:NO];
+    cell.layer.anchorPoint = CGPointMake(0.5f, 0.5f);
+    [self setCell:cell atIndex:self.draggingCellIndex dragging:NO animated:NO];
+    [cell setHighlighted:NO animated:NO];
     self.draggingCell = nil;
     
     //invalidate the index info
@@ -515,9 +527,28 @@
     
     //kill the scrolling timer
     [self stopAnimatingScrollViewDragging];
+    
+    // The rest of this touch sequence is neither a tap nor a drop.
+    self.cancelTouches = YES;
+    return YES;
+}
+
+- (void)cancelDraggingCell
+{
+    //if we're not currently dragging a cell, nothing to do here
+    if ([self endDraggingCell] == NO)
+        return;
      
     //reload all of the cells to put them back in order
     [self reloadGrid];
+}
+
+/* Before an index-changing update: end any drag, and drop the visible cells,
+   whose keys describe the drag's preview order rather than the data source. */
+- (void)cancelDraggingCellForUpdate
+{
+    if ([self endDraggingCell])
+        [self invalidateVisibleCells];
 }
 
 - (void)setCell:(TOGridViewCell *)cell atIndex:(NSInteger)index dragging:(BOOL)dragging animated:(BOOL)animated

@@ -170,6 +170,8 @@ static const NSTimeInterval TOGridViewScrollAnimationDuration = 0.5;
 
 - (void)reloadGrid
 {    
+    // Visible keys follow a drag's preview order; end it before reloading everything.
+    [self endDraggingCell];
     [self invalidatePrefetching];
     [self finishInsertion];
     [self finishDeletion];

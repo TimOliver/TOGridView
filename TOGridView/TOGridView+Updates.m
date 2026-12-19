@@ -89,6 +89,7 @@ void TOGridViewAnimateReordering(NSTimeInterval delay, void (^animations)(void),
     [self invalidatePrefetching];
     [self finishInsertion];
     [self finishDeletion];
+    [self cancelDraggingCellForUpdate];
     self.pauseCellLayout = YES;
     self.pauseCrossfadeAnimation = YES;
     self.numberOfCells = newNumberOfCells;
@@ -355,9 +356,8 @@ void TOGridViewAnimateReordering(NSTimeInterval delay, void (^animations)(void),
     [self finishInsertion];
     [self finishDeletion];
     
-    //cancel the cell dragging if it's active
-    if (self.editing)
-        [self cancelDraggingCell];
+    //cancel the cell dragging if it's active (without reloading: the data source has already changed)
+    [self cancelDraggingCellForUpdate];
     
     // Apply the model change immediately. Only the views animate afterwards, so a reload,
     // resize or later edit always sees consistent indices, even mid-animation.
@@ -595,6 +595,12 @@ void TOGridViewAnimateReordering(NSTimeInterval delay, void (^animations)(void),
     id<TOGridViewDataSource> dataSource = self.dataSource;
     if ([indices count] == 0)
         return YES;
+
+    // Visible keys follow the drag's preview order; a full reload also refreshes these cells.
+    if (self.draggingCell) {
+        [self cancelDraggingCell];
+        return YES;
+    }
 
     _cellLayoutGeneration++;
     [self invalidatePrefetching];
