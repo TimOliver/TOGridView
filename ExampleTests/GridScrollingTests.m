@@ -696,4 +696,22 @@
             XCTAssertEqual([self.grid indexOfCellAtPoint:CGPointMake(x.doubleValue, CGRectGetMidY(rect))], index, @"x %@", x);
     }
 }
+- (void)testRotationClampsToTheBottomInsetWhileDecelerating
+{
+    [self.grid removeFromSuperview];
+    self.grid = [[DeceleratingGrid alloc] initWithFrame:CGRectMake(0, 0, 300, 300)];
+    self.grid.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
+    self.grid.dataSource = self; self.grid.delegate = self;
+    [self.window.rootViewController.view addSubview:self.grid];
+    self.grid.contentInset = UIEdgeInsetsMake(0, 0, 50, 0);
+    [self.grid layoutIfNeeded];
+    CGFloat bottom = self.grid.contentSize.height + 50 - 300;
+    self.grid.contentOffset = CGPointMake(0, bottom + 40); // Rubber-banding past the end.
+    [UIView animateWithDuration:0.3 animations:^{
+        self.grid.frame = CGRectMake(0, 0, 300, 320);
+        [self.grid layoutIfNeeded];
+    }];
+    XCTAssertEqualWithAccuracy(self.grid.contentOffset.y, self.grid.contentSize.height + 50 - 320, 0.5);
+}
+
 @end

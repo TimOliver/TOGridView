@@ -435,8 +435,8 @@
             
             if (contentOffset.y < TOP_OFFSET) //reset back to 0 if it's rubber-banding at the top
                 [self setContentOffset:(CGPoint){0.0f, -self.contentInset.top} animated:NO];
-            else if (contentOffset.y > BOTTOM_OFFSET) // reset if rubber-banding at the bottom
-                [self setContentOffset:CGPointMake(0, self.contentSize.height - CGRectGetHeight(self.bounds)) animated:NO];
+            else if (contentOffset.y > BOTTOM_OFFSET) // reset if rubber-banding at the bottom (the end includes the bottom inset)
+                [self setContentOffset:CGPointMake(0, BOTTOM_OFFSET) animated:NO];
             else //just halt it where-ever it is right now.
                 [self setContentOffset:contentOffset animated:NO];
         }
@@ -489,7 +489,7 @@
         if ((self.contentOffset.y+self.contentInset.top) - self.offsetFromHeader > 0.0f && yOffsetFromTopOfRow >= 0.0f && visibleCells.location >= self.numberOfCellsPerRow)
         {
             CGFloat y = self.offsetFromHeader + self.cellPaddingInsets.top + (self.rowHeight * floor(visibleCells.location/self.numberOfCellsPerRow)) + yOffsetFromTopOfRow;
-            y = MIN(self.contentSize.height - self.bounds.size.height, y);
+            y = MIN(BOTTOM_OFFSET, y);
             self.contentOffset = CGPointMake(0,y);
         }
         
