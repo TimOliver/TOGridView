@@ -683,4 +683,17 @@
     [self endTouch:touch];
 }
 
+#pragma mark - Geometry
+
+- (void)testHitTestingMatchesPaddedCellFrames
+{
+    self.insets = UIEdgeInsetsMake(0, 20, 0, 20);
+    self.cellSize = CGSizeMake(70, 80);
+    [self.grid reloadGrid];
+    for (NSInteger index = 0; index < 9; index++) {
+        CGRect rect = [self.grid rectOfCellAtIndex:index];
+        for (NSNumber *x in @[@(CGRectGetMinX(rect) + 2), @(CGRectGetMidX(rect)), @(CGRectGetMaxX(rect) - 2)])
+            XCTAssertEqual([self.grid indexOfCellAtPoint:CGPointMake(x.doubleValue, CGRectGetMidY(rect))], index, @"x %@", x);
+    }
+}
 @end

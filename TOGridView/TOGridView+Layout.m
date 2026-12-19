@@ -134,8 +134,10 @@
     NSInteger   rowOrigin    = self.offsetFromHeader + self.cellPaddingInsets.top;
     NSInteger   rowIndex     = floor((point.y-rowOrigin) / self.rowHeight) * self.numberOfCellsPerRow;
     
-    //work out which number on the row we are
-    NSInteger columnIndex   = floor((point.x + self.cellPaddingInsets.left) / CGRectGetWidth(self.bounds) * self.numberOfCellsPerRow);
+    //work out which number on the row we are: columns start after the left padding and repeat
+    //every cell width plus gap, with boundaries in the middle of each gap
+    CGFloat columnPitch     = self.cellSize.width + self.widthBetweenCells;
+    NSInteger columnIndex   = columnPitch > 0 ? floor((point.x - self.cellPaddingInsets.left + self.widthBetweenCells * 0.5f) / columnPitch) : 0;
     columnIndex = MIN(self.numberOfCellsPerRow - 1, columnIndex);
     columnIndex = MAX(0, columnIndex);
     
