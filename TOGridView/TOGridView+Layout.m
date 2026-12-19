@@ -330,6 +330,12 @@
 
 - (void)configureCell:(TOGridViewCell *)cell atIndex:(NSInteger)index prepared:(BOOL)prepared
 {
+    [self configureCell:cell atIndex:index dataSourceIndex:index prepared:prepared];
+}
+
+/* index places the cell; dataSourceIndex identifies its item. They differ while a cell is dragged. */
+- (void)configureCell:(TOGridViewCell *)cell atIndex:(NSInteger)index dataSourceIndex:(NSInteger)dataSourceIndex prepared:(BOOL)prepared
+{
     id<TOGridViewDataSource> dataSource = self.dataSource;
     if (!prepared || cell.hidden)
         cell.hidden = NO;
@@ -338,7 +344,7 @@
 
     //if the cell has been selected, highlight it
     if (self.allowsSelectionDuringEditing) {
-        BOOL selected = self.editing && [self.selectedCells containsObject:@(index)];
+        BOOL selected = self.editing && [self.selectedCells containsObject:@(dataSourceIndex)];
         if ((!prepared && selected) || cell.selected != selected)
             [cell setSelected:selected animated:NO];
     }
@@ -346,12 +352,12 @@
     // Recheck permissions at display time, but avoid toggling a prepared cell's state.
     if (!prepared)
         cell.draggable = NO;
-    BOOL draggable = _gridViewFlags.dataSourceCanMoveCell && [dataSource gridView:self canMoveCellAtIndex:index];
+    BOOL draggable = _gridViewFlags.dataSourceCanMoveCell && [dataSource gridView:self canMoveCellAtIndex:dataSourceIndex];
     if (cell.draggable != draggable)
         cell.draggable = draggable;
 
     //set the cell editing state
-    BOOL editing = _gridViewFlags.dataSourceCanEditCell && self.editing && [dataSource gridView:self canEditCellAtIndex:index];
+    BOOL editing = _gridViewFlags.dataSourceCanEditCell && self.editing && [dataSource gridView:self canEditCellAtIndex:dataSourceIndex];
     if (!prepared || cell.editing != editing)
         cell.editing = editing;
 
@@ -377,7 +383,7 @@
             cell = [self requestCellAtIndex:dataSourceIndex];
 
         // Selection/editing may have changed while the cell waited offscreen.
-        [self configureCell:cell atIndex:index prepared:prepared];
+        [self configureCell:cell atIndex:index dataSourceIndex:dataSourceIndex prepared:prepared];
         [self.visibleCells setObject:cell forKey:@(index)];
         if (_gridViewFlags.delegateWillDisplayCell)
             [self.delegate gridView:self willDisplayCell:cell atIndex:index];

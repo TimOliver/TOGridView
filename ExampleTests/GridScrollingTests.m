@@ -660,4 +660,27 @@
     [self.grid layoutIfNeeded];
     [self assertVisibleContent];
 }
+- (void)testCellsConfiguredDuringADragUseTheirItemsPermissionsAndSelection
+{
+    [self beginSelecting];
+    [self.grid selectCellAtIndex:3 animated:NO];
+    [self.uneditableItems addObject:@4];
+    GridFakeTouch *touch = [self beginDraggingCellAtIndex:0];
+    [self moveTouch:touch toIndex:5];
+    // Display positions 0-4 now show items 1-5. Force positions 2 and 3 to be configured again.
+    NSMutableDictionary *visible = [self.grid valueForKey:@"visibleCells"];
+    for (NSNumber *key in @[@2, @3]) {
+        [visible[key] removeFromSuperview];
+        [visible removeObjectForKey:key];
+    }
+    [self.grid layoutCells];
+    XCTAssertEqualObjects([self.grid cellForIndex:2].accessibilityValue, @"3");
+    XCTAssertTrue([self.grid cellForIndex:2].selected);
+    XCTAssertTrue([self.grid cellForIndex:2].editing);
+    XCTAssertEqualObjects([self.grid cellForIndex:3].accessibilityValue, @"4");
+    XCTAssertFalse([self.grid cellForIndex:3].selected);
+    XCTAssertFalse([self.grid cellForIndex:3].editing);
+    [self endTouch:touch];
+}
+
 @end

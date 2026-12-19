@@ -203,6 +203,7 @@ FOUNDATION_EXPORT void TOGridViewAnimateReordering(NSTimeInterval delay, void (^
 - (void)layoutCells;
 - (TOGridViewCell *)requestCellAtIndex:(NSInteger)index;
 - (void)configureCell:(TOGridViewCell *)cell atIndex:(NSInteger)index prepared:(BOOL)prepared;
+- (void)configureCell:(TOGridViewCell *)cell atIndex:(NSInteger)index dataSourceIndex:(NSInteger)dataSourceIndex prepared:(BOOL)prepared;
 - (TOGridViewCell *)addCellAtIndex:(NSInteger)index dataSourceIndex:(NSInteger)dataSourceIndex;
 - (void)layoutGridSubviews;
 - (UIView *)snapshotOfGridViewInRect:(CGRect)rect;
