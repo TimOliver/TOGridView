@@ -125,6 +125,9 @@
 //Work out which cells this point of space will technically belong to
 - (NSInteger)indexOfCellAtPoint:(CGPoint)point
 {
+    if (self.numberOfCells <= 0 || self.rowHeight <= 0)
+        return -1;
+    
     //work out which row we're on
     NSInteger   rowOrigin    = self.offsetFromHeader + self.cellPaddingInsets.top;
     NSInteger   rowIndex     = floor((point.y-rowOrigin) / self.rowHeight) * self.numberOfCellsPerRow;
@@ -154,7 +157,8 @@
 
 - (NSRange)rangeOfVisibleCellsInBounds:(CGRect)bounds
 {
-    if (self.numberOfCells == 0)
+    // Without a row height there is no meaningful row to show (and the row math divides by it).
+    if (self.numberOfCells == 0 || self.rowHeight <= 0)
         return (NSRange){0,0};
     
     NSRange visibleCellRange;

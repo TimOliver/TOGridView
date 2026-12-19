@@ -264,7 +264,8 @@ void TOGridViewAnimateReordering(NSTimeInterval delay, void (^animations)(void),
     // Normalize animated cells before layout can recycle and reconfigure them.
     if (layout) {
         [self layoutCells];
-        NSUInteger capacity = MAX(self.visibleCells.count, (NSUInteger)(ceil(CGRectGetHeight(self.bounds) / self.rowHeight) * self.numberOfCellsPerRow));
+        NSUInteger rowsInViewport = self.rowHeight > 0 ? (NSUInteger)ceil(CGRectGetHeight(self.bounds) / self.rowHeight) : 0;
+        NSUInteger capacity = MAX(self.visibleCells.count, rowsInViewport * self.numberOfCellsPerRow);
         NSUInteger spareCells = capacity - self.visibleCells.count;
         if (self.recycledCells.count > spareCells)
             [self.recycledCells removeObjectsInRange:NSMakeRange(spareCells, self.recycledCells.count - spareCells)];
@@ -500,7 +501,8 @@ void TOGridViewAnimateReordering(NSTimeInterval delay, void (^animations)(void),
         [self layoutCells];
         
         //clean out the excess recycled cells
-        NSInteger maxNumberOfCellsInScreen = ceil(CGRectGetHeight(self.bounds) / self.rowHeight) * self.numberOfCellsPerRow;
+        NSInteger rowsInViewport = self.rowHeight > 0 ? (NSInteger)ceil(CGRectGetHeight(self.bounds) / self.rowHeight) : 0;
+        NSInteger maxNumberOfCellsInScreen = rowsInViewport * self.numberOfCellsPerRow;
         NSInteger numberOfCells = [self.recycledCells count] + [self.visibleCells count];
         if (numberOfCells > maxNumberOfCellsInScreen && [self.visibleCells count] <= maxNumberOfCellsInScreen)
         {

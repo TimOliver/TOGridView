@@ -564,4 +564,18 @@
     XCTAssertEqualObjects(self.grid.indicesOfSelectedCells, @[]);
 }
 
+#pragma mark - Degenerate metrics
+
+- (void)testZeroRowHeightDoesNotLoadEveryCell
+{
+    self.cellSize = CGSizeZero;
+    for (NSUInteger i = 60; i < 5000; i++) [self.items addObject:@(i)];
+    XCTAssertNoThrow([self.grid reloadGrid]);
+    XCTAssertEqual(self.grid.visibleCellViews.count, 0);
+    [self.items insertObject:@(-1) atIndex:0];
+    XCTAssertNoThrow([self.grid insertCellAtIndex:0 animated:YES]);
+    [self deleteItemsAtIndices:@[@0] animated:YES];
+    XCTAssertEqual(self.grid.visibleCellViews.count, 0);
+}
+
 @end
