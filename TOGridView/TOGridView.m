@@ -459,6 +459,10 @@
     //reset the size of the scroll view to account for this new header views
     self.contentSize = [self contentSizeOfScrollView];
     
+    //the footer sits below the cells, which have just moved
+    if (self.footerView)
+        self.footerView.frame = [self footerViewFrame];
+    
     //update any and all visible cells as well
     [self invalidateVisibleCells];
     [self layoutCells];
@@ -474,15 +478,18 @@
     //remove the older footer view and set up the new one
     [self.footerView removeFromSuperview];
     _footerView = footerView;
-    self.footerView.frame = CGRectMake(0, 0, CGRectGetWidth(self.footerView.frame), CGRectGetHeight(self.footerView.frame));
+    // Like the header, the footer spans the grid's width.
+    self.footerView.frame = CGRectMake(0, 0, CGRectGetWidth(self.bounds), CGRectGetHeight(self.footerView.frame));
     self.footerView.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     
     //add the view to the scroll view
     if (footerView != nil)
         [self addSubview:footerView];
     
-    //reset the size of the scroll view to account for this new header views
+    //reset the size of the scroll view to account for this new footer view, then place it below the cells
     self.contentSize = [self contentSizeOfScrollView];
+    if (footerView != nil)
+        footerView.frame = [self footerViewFrame];
     
     //update any and all visible cells as well
     [self invalidateVisibleCells];

@@ -488,4 +488,21 @@
     CGFloat header = CGRectGetHeight(self.grid.headerView.frame);
     return header + ceil(self.items.count / 3.0) * self.cellSize.height;
 }
+- (void)testFooterFollowsTheContentAfterEveryChange
+{
+    UIView *footer = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 50, 40)];
+    self.grid.footerView = footer;
+    XCTAssertEqual(CGRectGetMinY(footer.frame), self.expectedFooterOrigin);
+    XCTAssertEqual(CGRectGetWidth(footer.frame), 300);
+    XCTAssertEqual(CGRectGetMaxY(footer.frame), self.grid.contentSize.height);
+
+    self.grid.headerView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 300, 100)];
+    XCTAssertEqual(CGRectGetMinY(footer.frame), self.expectedFooterOrigin);
+    XCTAssertEqual(CGRectGetMaxY(footer.frame), self.grid.contentSize.height);
+
+    [self deleteItemsAtIndices:@[@0, @1, @2] animated:NO];
+    XCTAssertEqual(CGRectGetMinY(footer.frame), self.expectedFooterOrigin);
+    XCTAssertEqual(CGRectGetMaxY(footer.frame), self.grid.contentSize.height);
+}
+
 @end

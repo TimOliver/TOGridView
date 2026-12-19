@@ -410,6 +410,8 @@ void TOGridViewAnimateReordering(NSTimeInterval delay, void (^animations)(void),
         
         //reset the size of the content view to account for the new cells
         self.contentSize = [self contentSizeOfScrollView];
+        if (self.footerView)
+            self.footerView.frame = [self footerViewFrame];
         
         //re-layout all of the cells and re-adding any new ones
         [self layoutCells];
