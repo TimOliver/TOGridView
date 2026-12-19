@@ -232,6 +232,7 @@ FOUNDATION_EXPORT void TOGridViewAnimateReordering(NSTimeInterval delay, void (^
 - (void)handleTouchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event;
 - (void)handleTouchesCancelled:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event;
 - (void)cancelDraggingCell;
+- (void)moveSelectedCellFromIndex:(NSInteger)fromIndex toIndex:(NSInteger)toIndex;
 - (void)setCell:(TOGridViewCell *)cell atIndex:(NSInteger)index dragging:(BOOL)dragging animated:(BOOL)animated;
 - (void)startAnimatingScrollViewDragging;
 - (void)stopAnimatingScrollViewDragging;

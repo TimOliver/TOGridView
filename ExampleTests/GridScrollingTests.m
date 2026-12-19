@@ -578,4 +578,31 @@
     XCTAssertEqual(self.grid.visibleCellViews.count, 0);
 }
 
+#pragma mark - Dragging
+
+- (void)testDraggingCellsCarriesTheSelectionWithItsItems
+{
+    [self beginSelecting];
+    [self.grid selectCellsAtIndices:@[@0, @3, @7] animated:NO];
+    GridFakeTouch *touch = [self beginDraggingCellAtIndex:0];
+    [self moveTouch:touch toIndex:5];
+    [self endTouch:touch];
+    XCTAssertEqualObjects(self.items[5], @0);
+    XCTAssertEqualObjects(self.grid.indicesOfSelectedCells, (@[@2, @5, @7]));
+    XCTAssertEqualObjects([NSSet setWithArray:self.selectedItems], ([NSSet setWithArray:@[@0, @3, @7]]));
+    [self assertVisibleSelectionMatchesModel];
+    [self assertVisibleContent];
+}
+- (void)testCancellingADragKeepsTheDraggedCellSelected
+{
+    [self beginSelecting];
+    [self.grid selectCellsAtIndices:@[@0, @4] animated:NO];
+    GridFakeTouch *touch = [self beginDraggingCellAtIndex:0];
+    [self moveTouch:touch toIndex:5];
+    [self.grid touchesCancelled:[NSSet setWithObject:touch] withEvent:nil];
+    XCTAssertNil([self.grid valueForKey:@"draggingCell"]);
+    XCTAssertEqualObjects(self.grid.indicesOfSelectedCells, (@[@0, @4]));
+    [self assertVisibleSelectionMatchesModel];
+    [self assertVisibleContent];
+}
 @end

@@ -229,9 +229,7 @@
         self.draggingCellIndex      = index;
         self.draggingOverIndex      = index;
         
-        //pull it out of the selection list (We'll re-insert it at the end)
-        if (self.allowsSelectionDuringEditing)
-            [self.selectedCells removeObject:@(index)];
+        // The selection keeps describing data-source positions until the drop.
         
         CGPoint pointInCell = [touch locationInView:cell];
         
@@ -426,9 +424,8 @@
             self.draggingCell.frame = frame;
             self.draggingCell.transform = transform;
             
-            //if the cell was selected, add it back into the selection pool
-            if (cell.selected)
-                [self.selectedCells addObject:@(newIndex)];
+            //carry the selection along with the moved items
+            [self moveSelectedCellFromIndex:previousIndex toIndex:newIndex];
             
             //animate it zipping back, and deselecting
             [self setCell:self.draggingCell atIndex:newIndex dragging:NO animated:YES];
@@ -476,6 +473,25 @@
     }
     
     [super touchesCancelled:touches withEvent:event];
+}
+
+/* Apply a single move to the selection, as the data source applies it to its items. */
+- (void)moveSelectedCellFromIndex:(NSInteger)fromIndex toIndex:(NSInteger)toIndex
+{
+    if (self.selectedCells.count == 0 || fromIndex == toIndex)
+        return;
+    NSMutableSet<NSNumber *> *movedSelection = [NSMutableSet set];
+    for (NSNumber *number in self.selectedCells) {
+        NSInteger index = number.integerValue;
+        if (index == fromIndex)
+            index = toIndex;
+        else if (fromIndex < toIndex && index > fromIndex && index <= toIndex)
+            index--;
+        else if (fromIndex > toIndex && index >= toIndex && index < fromIndex)
+            index++;
+        [movedSelection addObject:@(index)];
+    }
+    self.selectedCells = movedSelection;
 }
 
 - (void)cancelDraggingCell
