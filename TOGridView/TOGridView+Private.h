@@ -33,6 +33,19 @@ FOUNDATION_EXPORT const NSTimeInterval TOGridViewReorderSpringDuration __attribu
 FOUNDATION_EXPORT const NSTimeInterval TOGridViewReorderStaggerDelay __attribute__((visibility("hidden")));
 FOUNDATION_EXPORT void TOGridViewAnimateReordering(NSTimeInterval delay, void (^animations)(void), void (^completion)(BOOL)) __attribute__((visibility("hidden")));
 
+/* Drives an animated scrollToCellAtIndex: one frame at a time, so cells are laid out along the way. */
+@interface TOGridViewScrollAnimation : NSObject
+@property (nonatomic, weak) TOGridView *grid;
+@property (nonatomic, assign) CGPoint from;
+@property (nonatomic, assign) CGPoint to;
+@property (nonatomic, assign) CFTimeInterval startTime;
+@property (nonatomic, strong) CADisplayLink *displayLink;
+@property (nonatomic, copy) void (^completion)(void);
+- (void)start;
+/* Stops the animation where it is and calls the completion handler once. */
+- (void)finish;
+@end
+
 // Internal storage belongs to the primary class. Categories add behavior only.
 @interface TOGridView () <CAAnimationDelegate> {
     // Explicit storage makes these synthesized properties accessible across source files.
@@ -168,6 +181,9 @@ FOUNDATION_EXPORT void TOGridViewAnimateReordering(NSTimeInterval delay, void (^
 @property (nonatomic, assign) NSInteger     draggingCellIndex;      /* The index of the cell being dragged */
 @property (nonatomic, assign) CGPoint       draggingCellPanPoint;   /* The co-ords of the user's fingers from the last touch event to update the drag cell while it's animating */
 @property (nonatomic, assign) CGSize        draggingCellOffset;     /* The distance between the cell's origin and the user's touch position */
+
+/* An animated scroll to a cell that is still in flight */
+@property (nonatomic, strong) TOGridViewScrollAnimation *cellScrollAnimation;
 
 /* Timer link added to the main run-loop so we can animate the view scrolling */
 @property (nonatomic, strong) CADisplayLink *dragScrollTimerLink;

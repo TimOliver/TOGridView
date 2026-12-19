@@ -22,6 +22,60 @@
 
 #import "TOGridView+Private.h"
 
+static const NSTimeInterval TOGridViewScrollAnimationDuration = 0.5;
+
+@implementation TOGridViewScrollAnimation
+
+- (void)start
+{
+    self.startTime = CACurrentMediaTime();
+    // The display link retains this object, which only holds the grid weakly.
+    self.displayLink = [CADisplayLink displayLinkWithTarget:self selector:@selector(tick:)];
+    [self.displayLink addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
+}
+
+- (void)tick:(CADisplayLink *)link
+{
+    TOGridView *grid = self.grid;
+    if (grid == nil) {
+        [self.displayLink invalidate];
+        self.displayLink = nil;
+        return;
+    }
+    // Stop if the user takes over the scroll view.
+    if (grid.isTracking || grid.isDragging) {
+        [self finish];
+        return;
+    }
+    CGFloat progress = MIN(1.0, (CACurrentMediaTime() - self.startTime) / TOGridViewScrollAnimationDuration);
+    if (progress >= 1.0) {
+        grid.contentOffset = self.to;
+        [self finish];
+        return;
+    }
+    // Ease in and out, like UIView's default animation curve.
+    CGFloat eased = progress < 0.5 ? 4.0 * progress * progress * progress : 1.0 - pow(-2.0 * progress + 2.0, 3.0) * 0.5;
+    grid.contentOffset = CGPointMake(self.from.x + (self.to.x - self.from.x) * eased,
+                                     self.from.y + (self.to.y - self.from.y) * eased);
+}
+
+- (void)finish
+{
+    if (self.displayLink == nil)
+        return;
+    [self.displayLink invalidate];
+    self.displayLink = nil;
+    TOGridView *grid = self.grid;
+    if (grid.cellScrollAnimation == self)
+        grid.cellScrollAnimation = nil;
+    void (^completion)(void) = self.completion;
+    self.completion = nil;
+    if (completion)
+        completion();
+}
+
+@end
+
 @implementation TOGridView
 
 @dynamic delegate; // UIScrollView owns the weak delegate storage.
@@ -73,6 +127,7 @@
 - (void)dealloc
 {
     [_cellPreparationDisplayLink invalidate];
+    [_cellScrollAnimation.displayLink invalidate];
     [NSNotificationCenter.defaultCenter removeObserver:self];
 }
 
@@ -180,38 +235,53 @@
 
 - (void)scrollToCellAtIndex:(NSInteger)cellIndex toPosition:(TOGridViewScrollPosition)position animated:(BOOL)animated completed:(void (^)(void))completed
 {
-    CGPoint cellPosition = [self originOfCellAtIndex:cellIndex];
+    // Position the cell within the viewport that the insets leave visible.
+    UIEdgeInsets insets = self.adjustedContentInset;
+    CGRect cellRect = [self rectOfCellAtIndex:cellIndex];
+    CGFloat height = CGRectGetHeight(self.bounds);
+    CGFloat viewportHeight = height - (insets.top + insets.bottom);
     CGFloat scrollPosition = 0.0f;
     
     switch (position)
     {
         case TOGridViewScrollPositionTop:
-            scrollPosition = cellPosition.y;
+            scrollPosition = CGRectGetMinY(cellRect) - insets.top;
             break;
         case TOGridViewScrollPositionMiddle:
-            scrollPosition = cellPosition.y - (floor(CGRectGetHeight(self.bounds) * 0.5f) + floor(self.cellSize.height*0.5f));
+            scrollPosition = CGRectGetMidY(cellRect) - insets.top - (viewportHeight * 0.5f);
             break;
         case TOGridViewScrollPositionBottom:
-            scrollPosition = (cellPosition.y - CGRectGetHeight(self.bounds)) - self.cellSize.height;
+            scrollPosition = CGRectGetMaxY(cellRect) - insets.top - viewportHeight;
             break;
         default:
             break;
     }
     
-    scrollPosition = MAX(0.0f, scrollPosition);
+    // Clamp to the scrollable range, including the insets at either end.
+    CGFloat minimum = -insets.top;
+    CGFloat maximum = MAX(minimum, self.contentSize.height + insets.bottom - height);
+    scrollPosition = MIN(MAX(scrollPosition, minimum), maximum);
+    CGPoint destination = CGPointMake(self.contentOffset.x, scrollPosition);
+    
+    // A newer request supersedes any scroll still in flight.
+    [self.cellScrollAnimation finish];
     
     if (animated)
     {
-        [UIView animateWithDuration:0.5f animations:^{
-            self.contentOffset = CGPointMake(0.0f, scrollPosition);
-        } completion:^(BOOL finished) {
-            if (completed)
-                completed();
-        }];
+        // Step the offset each frame, so layout reconciles every intermediate viewport.
+        // (Assigning contentOffset in a UIView animation block moves the model value
+        // at once, which recycles the cells the animation then scrolls past.)
+        TOGridViewScrollAnimation *animation = [TOGridViewScrollAnimation new];
+        animation.grid = self;
+        animation.from = self.contentOffset;
+        animation.to = destination;
+        animation.completion = completed;
+        self.cellScrollAnimation = animation;
+        [animation start];
     }
     else
     {
-        self.contentOffset = CGPointMake(0.0f, scrollPosition);
+        self.contentOffset = destination;
         [self layoutCells];
         if (completed)
             completed();

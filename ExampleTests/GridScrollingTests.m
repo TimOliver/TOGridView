@@ -505,4 +505,40 @@
     XCTAssertEqual(CGRectGetMaxY(footer.frame), self.grid.contentSize.height);
 }
 
+#pragma mark - Scrolling to cells
+
+- (void)testScrollPositionsPlaceTheCellInsideTheInsetViewport
+{
+    self.grid.contentInset = UIEdgeInsetsMake(20, 0, 30, 0);
+    [self.grid reloadGrid];
+    CGFloat maximum = self.grid.contentSize.height + 30 - 300;
+    NSArray<NSArray<NSNumber *> *> *cases = @[
+        @[@30, @(TOGridViewScrollPositionTop), @780],
+        @[@30, @(TOGridViewScrollPositionMiddle), @695],
+        @[@30, @(TOGridViewScrollPositionBottom), @610],
+        @[@59, @(TOGridViewScrollPositionTop), @(maximum)],
+        @[@0, @(TOGridViewScrollPositionBottom), @(-20)],
+    ];
+    for (NSArray<NSNumber *> *c in cases) {
+        __block BOOL completed = NO;
+        [self.grid scrollToCellAtIndex:c[0].integerValue toPosition:c[1].integerValue animated:NO completed:^{ completed = YES; }];
+        XCTAssertTrue(completed);
+        XCTAssertEqualWithAccuracy(self.grid.contentOffset.y, c[2].doubleValue, 0.5, @"case %@", c);
+        [self assertVisibleContent];
+    }
+}
+- (void)testAnimatedScrollToCellLaysOutCellsAlongTheWay
+{
+    XCTestExpectation *done = [self expectationWithDescription:@"scrolled"];
+    [self.scrollOffsets removeAllObjects];
+    [self.grid scrollToCellAtIndex:30 toPosition:TOGridViewScrollPositionTop animated:YES completed:^{ [done fulfill]; }];
+    // The model offset must move with the animation, so layout sees the intermediate viewports.
+    XCTAssertEqual(self.grid.contentOffset.y, 0);
+    [self waitForExpectations:@[done] timeout:5];
+    XCTAssertEqual(self.grid.contentOffset.y, 800);
+    XCTAssertGreaterThanOrEqual([NSSet setWithArray:self.scrollOffsets].count, 3);
+    [self.grid layoutIfNeeded];
+    [self assertVisibleContent];
+}
+
 @end
