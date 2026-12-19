@@ -272,6 +272,16 @@ void TOGridViewAnimateReordering(NSTimeInterval delay, void (^animations)(void),
         completion();
 }
 
+/* Balance willDisplayCell: for a visible cell that leaves because its item was deleted. */
+- (void)endDisplayingDeletedCell:(TOGridViewCell *)cell
+{
+    if (!_gridViewFlags.delegateDidEndDisplayingCell)
+        return;
+    NSInteger index = [self indexOfVisibleCell:cell];
+    if (index != NSNotFound)
+        [self.delegate gridView:self didEndDisplayingCell:cell atIndex:index];
+}
+
 - (BOOL)performDeletionAtIndices:(NSArray<NSNumber *> *)indices animated:(BOOL)animated completionHandler:(void (^)(void))completionHandler
 {
     if ([indices count] == 0) {
@@ -406,6 +416,8 @@ void TOGridViewAnimateReordering(NSTimeInterval delay, void (^animations)(void),
             //once done, recycle each cell that was animated out and add it back to the pool
             for (TOGridViewCell *cell in visibleCellsToDelete)
             {
+                [self endDisplayingDeletedCell:cell];
+                
                 //once animated out, recycle the cells
                 [cell removeFromSuperview];
                 
@@ -436,15 +448,13 @@ void TOGridViewAnimateReordering(NSTimeInterval delay, void (^animations)(void),
                 if (newCell)
                     continue;
                 
-                newCell         = [self.dataSource gridView:self cellForIndex:newIndex];
-                CGRect frame    = newCell.frame;
-                frame.origin    = [self originOfCellAtIndex:originCell++];
-                frame.size      = [self sizeOfCellAtIndex:newVisibleCells.location+i];
-                newCell.frame   = frame;
-                [newCell setEditing:self.editing animated:NO];
-                [self.visibleCells setObject:newCell forKey:@(newIndex)];
-                
-                [self.cellContainerView addSubview:newCell];
+                // Use the normal display path for state, permissions and callbacks,
+                // then start the cell below the viewport so it slides into place.
+                newCell = [self addCellAtIndex:newIndex dataSourceIndex:newIndex];
+                CGPoint startOrigin = [self originOfCellAtIndex:originCell++];
+                [UIView performWithoutAnimation:^{
+                    newCell.frame = (CGRect){startOrigin, newCell.frame.size};
+                }];
             }
             
             //sort the visible cells into their respective order so we can sort it in the right order
@@ -556,6 +566,7 @@ void TOGridViewAnimateReordering(NSTimeInterval delay, void (^animations)(void),
         //loop through all of the cells to delete and remove them
         for (TOGridViewCell *cell in visibleCellsToDelete)
         {
+            [self endDisplayingDeletedCell:cell];
             [cell removeFromSuperview];
             [cell setSelected:NO animated:NO];
             [self.visibleCells removeObjectsForKeys:[self.visibleCells allKeysForObject:cell]];

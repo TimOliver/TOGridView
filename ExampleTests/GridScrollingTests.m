@@ -432,6 +432,20 @@
     XCTAssertTrue([self.grid deleteCellsAtIndices:@[] animated:YES completionHandler:^{ calls++; }]);
     XCTAssertEqual(calls, 1);
 }
+- (void)testAnimatedDeletionDisplaysIncomingCellsThroughTheNormalLifecycle
+{
+    [self.grid setEditing:YES animated:NO];
+    [self.uneditableItems addObject:@13];
+    XCTAssertEqual(self.grid.visibleCellRange.length, 12);
+    [self.displayed removeAllObjects];
+    [self deleteItemsAtIndices:@[@0, @1, @2] animated:YES];
+    for (NSNumber *index in @[@9, @10, @11])
+        XCTAssertTrue([self.displayed containsObject:index], @"index %@", index);
+    XCTAssertTrue([self.grid cellForIndex:9].editing);
+    XCTAssertFalse([self.grid cellForIndex:10].editing);
+    XCTAssertTrue([self.grid cellForIndex:11].editing);
+    [self assertVisibleContent];
+}
 #pragma mark - Header and footer
 
 - (CGFloat)expectedFooterOrigin
