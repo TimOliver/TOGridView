@@ -117,6 +117,7 @@
 {    
     [self invalidatePrefetching];
     [self finishInsertion];
+    [self finishDeletion];
 
     /* Use the delegate+dataSource to set up the rendering logistics of the cells */
     [self resetCellMetrics];
@@ -439,6 +440,8 @@
 {
     if (self.headerView == headerView)
         return;
+    [self finishInsertion];
+    [self finishDeletion];
     
     //remove the older header view and set up the new header view
     [self.headerView removeFromSuperview];
@@ -465,6 +468,8 @@
 {
     if (self.footerView == footerView)
         return;
+    [self finishInsertion];
+    [self finishDeletion];
     
     //remove the older footer view and set up the new one
     [self.footerView removeFromSuperview];
@@ -511,6 +516,7 @@
         return;
 
     [self finishInsertion];
+    [self finishDeletion];
 
     //If we were in the middle of dragging a cell, kill it
     if (self.editing)

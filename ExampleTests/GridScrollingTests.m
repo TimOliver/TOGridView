@@ -446,6 +446,41 @@
     XCTAssertTrue([self.grid cellForIndex:11].editing);
     [self assertVisibleContent];
 }
+- (void)testInterruptedAnimatedDeletionFinishesOnceAndKeepsCellsConsistent
+{
+    NSArray<void (^)(GridUpdateRegressionTests *)> *interruptions = @[
+        ^(GridUpdateRegressionTests *test) { [test.grid reloadGrid]; },
+        ^(GridUpdateRegressionTests *test) {
+            [test.items insertObject:@1000 atIndex:0];
+            [test.grid insertCellAtIndex:0 animated:NO];
+        },
+        ^(GridUpdateRegressionTests *test) {
+            [test.items removeObjectAtIndex:0];
+            [test.grid deleteCellAtIndex:0 animated:NO];
+        },
+        ^(GridUpdateRegressionTests *test) { test.grid.frame = CGRectMake(0, 0, 300, 400); },
+    ];
+    for (void (^interrupt)(GridUpdateRegressionTests *) in interruptions) {
+        [self setUp];
+        __block NSUInteger calls = 0;
+        XCTestExpectation *done = [self expectationWithDescription:@"deleted"];
+        [self.items removeObjectAtIndex:1];
+        [self.grid deleteCellAtIndex:1 animated:YES completionHandler:^{ calls++; [done fulfill]; }];
+        interrupt(self);
+        [self waitForExpectations:@[done] timeout:5];
+        [self waitForSeconds:1.0];
+        [self.grid layoutIfNeeded];
+        XCTAssertEqual(calls, 1);
+        XCTAssertTrue(self.grid.userInteractionEnabled);
+        [self assertVisibleContent];
+        for (TOGridViewCell *cell in self.grid.visibleCellViews) {
+            XCTAssertEqual(cell.alpha, 1.0);
+            XCTAssertTrue(CGAffineTransformIsIdentity(cell.transform));
+        }
+        [self tearDown];
+    }
+}
+
 #pragma mark - Header and footer
 
 - (CGFloat)expectedFooterOrigin

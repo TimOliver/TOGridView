@@ -88,6 +88,7 @@ void TOGridViewAnimateReordering(NSTimeInterval delay, void (^animations)(void),
 
     [self invalidatePrefetching];
     [self finishInsertion];
+    [self finishDeletion];
     self.pauseCellLayout = YES;
     self.pauseCrossfadeAnimation = YES;
     self.numberOfCells = newNumberOfCells;
@@ -272,14 +273,59 @@ void TOGridViewAnimateReordering(NSTimeInterval delay, void (^animations)(void),
         completion();
 }
 
-/* Balance willDisplayCell: for a visible cell that leaves because its item was deleted. */
-- (void)endDisplayingDeletedCell:(TOGridViewCell *)cell
+/* Reset a cell that left because its item was deleted, then return it to the reuse pool. */
+- (void)recycleDeletedCell:(TOGridViewCell *)cell
 {
-    if (!_gridViewFlags.delegateDidEndDisplayingCell)
+    [cell.layer removeAllAnimations];
+    [cell removeFromSuperview];
+    cell.transform = CGAffineTransformIdentity;
+    cell.alpha = 1.0f;
+    [cell setSelected:NO animated:NO];
+    [self.recycledCells addObject:cell];
+}
+
+- (void)recycleDeletingCells
+{
+    NSArray<TOGridViewCell *> *cells = self.deletingCells;
+    if (cells.count == 0)
         return;
-    NSInteger index = [self indexOfVisibleCell:cell];
-    if (index != NSNotFound)
-        [self.delegate gridView:self didEndDisplayingCell:cell atIndex:index];
+    // Keep a non-nil marker: the deletion is still in progress until it finishes.
+    self.deletingCells = @[];
+    for (TOGridViewCell *cell in cells)
+        [self recycleDeletedCell:cell];
+}
+
+/* End an animated deletion before a reload, resize or subsequent edit can reuse its cells. */
+- (void)finishDeletion
+{
+    if (self.deletingCells == nil)
+        return;
+    // Invalidate first, so completions triggered by removing animations do nothing.
+    self.deletionGeneration++;
+    void (^completion)(void) = self.deletionCompletionHandler;
+    self.deletionCompletionHandler = nil;
+    [self recycleDeletingCells];
+    self.deletingCells = nil;
+
+    // Settle any interrupted movement at its final, model-consistent position.
+    [UIView performWithoutAnimation:^{
+        [self enumerateCellDictionary:self.visibleCells withBlock:^(NSInteger index, TOGridViewCell *cell) {
+            [cell.layer removeAllAnimations];
+            cell.frame = [self rectOfCellAtIndex:index];
+        }];
+        self.contentSize = [self contentSizeOfScrollView];
+        if (self.contentOffset.y > BOTTOM_OFFSET)
+            self.contentOffset = CGPointMake(self.contentOffset.x, MAX(TOP_OFFSET, BOTTOM_OFFSET));
+        if (self.footerView) {
+            [self.footerView.layer removeAllAnimations];
+            self.footerView.frame = [self footerViewFrame];
+        }
+    }];
+    self.pauseCellLayout = NO;
+    self.pauseCrossfadeAnimation = NO;
+    self.userInteractionEnabled = YES;
+    if (completion)
+        completion();
 }
 
 - (BOOL)performDeletionAtIndices:(NSArray<NSNumber *> *)indices animated:(BOOL)animated completionHandler:(void (^)(void))completionHandler
@@ -306,21 +352,14 @@ void TOGridViewAnimateReordering(NSTimeInterval delay, void (^animations)(void),
 
     [self invalidatePrefetching];
     [self finishInsertion];
+    [self finishDeletion];
     
     //cancel the cell dragging if it's active
     if (self.editing)
         [self cancelDraggingCell];
     
-    NSRange visibleCellRange = [self rangeOfVisibleCellsInBounds:self.bounds];
-    
-    //Hang onto the lowest cell necessary to animate all visible cells
-    //This can either be the very lowest cell targeted for deletion, or simply the first visible cell on screen
-    __block NSInteger firstCellToAnimate = self.numberOfCells;
-    
-    //Hang onto the final cell that will be animated after the offset is applied
-    __block NSInteger lastVisibleCell = 0;
-    
-    //make the new number of cells formal now since we'll need it in a bunch of calculations below
+    // Apply the model change immediately. Only the views animate afterwards, so a reload,
+    // resize or later edit always sees consistent indices, even mid-animation.
     self.numberOfCells = newNumberOfCells;
 
     // Remap the whole selection once, including offscreen cells, so adjacent indices cannot collide.
@@ -335,245 +374,34 @@ void TOGridViewAnimateReordering(NSTimeInterval delay, void (^animations)(void),
         }
         self.selectedCells = remappedSelection;
     }
-    
-    //go through each cell and work out which cells-to-delete are visible.
-    NSMutableArray<TOGridViewCell *> *visibleCellsToDelete = [NSMutableArray array];
-    for (NSNumber *number in indices)
-    {
-        NSInteger deleteIndex = number.integerValue;
-        
-        //if the cell is within the visible screen region, prep it for animation
-        if (NSLocationInRange(deleteIndex, visibleCellRange))
-        {
-            TOGridViewCell *cell = [self cellForIndex:deleteIndex];
-            if (cell == nil)
-                continue;
-            
-            //reset its animation properties, just in case
-            cell.alpha      = 1.0f;
-            cell.transform  = CGAffineTransformIdentity;
-            
-            [visibleCellsToDelete addObject:cell];
-        }
-        
-        if (deleteIndex <= firstCellToAnimate)
-            firstCellToAnimate = deleteIndex;
-    }
-    
-    //work out what the new index for each visible cell will be after the targeted cells have been deleted
-    NSMutableDictionary<NSNumber *, NSNumber *> *updatedCellKeys = [NSMutableDictionary dictionary];
+
+    // Split the visible cells into deleted cells and survivors keyed by their new indices.
+    NSMutableArray<TOGridViewCell *> *deletedCells = [NSMutableArray array];
+    NSMutableDictionary<NSNumber *, TOGridViewCell *> *deletedCellsByIndex = [NSMutableDictionary dictionary];
+    NSMutableDictionary<NSNumber *, TOGridViewCell *> *remappedCells = [NSMutableDictionary dictionary];
     [self enumerateCellDictionary:self.visibleCells withBlock:^(NSInteger index, TOGridViewCell *cell) {
-        NSInteger offset = 0;
-        for (NSNumber *number in indices)
-        {
-            if (index >= number.integerValue)
-                offset++;
+        cell.hidden = NO; // Clean up from a previous animation.
+        if (index >= 0 && [deletedIndices containsIndex:index]) {
+            [deletedCells addObject:cell];
+            deletedCellsByIndex[@(index)] = cell;
+        } else {
+            NSInteger newIndex = index < 0 ? index : index - (NSInteger)[deletedIndices countOfIndexesInRange:NSMakeRange(0, index)];
+            remappedCells[@(newIndex)] = cell;
         }
-        
-        //Check to see if this cell is after the lowest cell in the deletion stack
-        BOOL shouldAnimateFromFirstVisibleCell = (index == visibleCellRange.location && index > firstCellToAnimate);
-        
-        //Set the new index for this cell after the targeted cells are removed around it.
-        //cap it off at 0 (If it's negative, it's definitely going to get deleted) to prevent any strange wrapping
-        NSInteger newIndex = MAX(0, index - offset);
-        
-        //note the cell that changed so we can update visibleCells once this loop is complete
-        [updatedCellKeys setObject:@(newIndex) forKey:@(index)];
-        
-        if (shouldAnimateFromFirstVisibleCell)
-            firstCellToAnimate = newIndex;
-        
-        //hang onto the final cell to use as the origin if we need to requeue any cells to animate in
-        if (index > lastVisibleCell)
-            lastVisibleCell = newIndex;
-        
-        //just make sure we clean up from a previous animation
-        cell.hidden = NO;
     }];
-    
-    //fade out all the cells
-    if (animated)
-    {
-        //disable scrolling to allow this animation to complete
-        [self setUserInteractionEnabled:NO];
-        
-        //halt animation
-        CGPoint scrollPoint = self.contentOffset;
-        [self setContentOffset:scrollPoint animated:NO];
-        
-        //stop 'layoutCells' from interacting with this (Since 'layoutSubviews' gets triggered by iOS everytime we add/remove a cell)
-        self.pauseCellLayout = YES;
-        self.pauseCrossfadeAnimation = YES;
-        
-        //Animate each of the selected cells to fade out
-        [UIView animateWithDuration:0.15f delay:0.0f options:UIViewAnimationOptionCurveEaseInOut animations:^{
-            for (TOGridViewCell *cell in visibleCellsToDelete)
-            {
-                cell.alpha = 0.0f;
-                cell.transform = CGAffineTransformScale(CGAffineTransformIdentity, 0.5f, 0.5f);
-            }
-        } completion:^(BOOL done) {
-            //once done, recycle each cell that was animated out and add it back to the pool
-            for (TOGridViewCell *cell in visibleCellsToDelete)
-            {
-                [self endDisplayingDeletedCell:cell];
-                
-                //once animated out, recycle the cells
-                [cell removeFromSuperview];
-                
-                //reset the cell
-                cell.transform = CGAffineTransformIdentity;
-                cell.alpha = 1.0f;
-                [cell setSelected:NO animated:NO];
-                
-                //recycle the cell
-                [self.visibleCells removeObjectsForKeys:[self.visibleCells allKeysForObject:cell]];
-                [self.recycledCells addObject:cell];
-            }
-            
-            //update the remaining cells with the new values
-            [self updateVisibleCellKeysWithDictionary:updatedCellKeys];
-            
-            //Now that the cells are out of the hierarchy, re-calculate which cells should be visible on screen now
-            NSRange newVisibleCells = [self visibleCellRange];
-            //The next cell index below the old to use as the origin basis for all the new cells we create down there
-            NSInteger originCell = (newVisibleCells.location+newVisibleCells.length);
-            
-            //Go through and create each new cell, with their new IDs but leave them in their previous position
-            for (NSInteger i=0; i < newVisibleCells.length; i++)
-            {
-                NSInteger newIndex = newVisibleCells.location+i;
-                
-                TOGridViewCell *newCell = [self cellForIndex:newIndex];
-                if (newCell)
-                    continue;
-                
-                // Use the normal display path for state, permissions and callbacks,
-                // then start the cell below the viewport so it slides into place.
-                newCell = [self addCellAtIndex:newIndex dataSourceIndex:newIndex];
-                CGPoint startOrigin = [self originOfCellAtIndex:originCell++];
-                [UIView performWithoutAnimation:^{
-                    newCell.frame = (CGRect){startOrigin, newCell.frame.size};
-                }];
-            }
-            
-            //sort the visible cells into their respective order so we can sort it in the right order
-            NSArray<NSNumber *> *sortedVisibleCellIndices = [[self.visibleCells allKeys] sortedArrayUsingSelector:@selector(compare:)];
-            
-            void (^completionBlock)(void) = ^{
-                //reset all of the cells
-                self.pauseCellLayout = NO;
-                [self layoutCells];
-                
-                //clean out the excess recycled cells
-                NSInteger maxNumberOfCellsInScreen = ceil(CGRectGetHeight(self.bounds) / self.rowHeight) * self.numberOfCellsPerRow;
-                NSInteger numberOfCells = [self.recycledCells count] + [self.visibleCells count];
-                if (numberOfCells > maxNumberOfCellsInScreen && [self.visibleCells count] <= maxNumberOfCellsInScreen)
-                {
-                    while (numberOfCells > maxNumberOfCellsInScreen)
-                    {
-                        if ([self.recycledCells count] == 0)
-                            break;
-                        
-                        TOGridViewCell *cell = self.recycledCells[0];
-                        if (cell == nil)
-                            continue;
-                        
-                        [self.recycledCells removeObject:cell];
-                        cell = nil;
-                        
-                        numberOfCells--;
-                    }
-                }
-                
-                //reenable user interaction
-                [self setUserInteractionEnabled:YES];
-                
-                [UIView animateWithDuration:0.30f animations:^{
-                    self.contentSize = [self contentSizeOfScrollView];
-                    
-                    if (self.contentOffset.y + CGRectGetHeight(self.bounds) > self.contentSize.height) {
-                        CGPoint contentOffset = self.contentOffset;
-                        contentOffset.y = self.contentSize.height - CGRectGetHeight(self.bounds);
-                        self.contentOffset = contentOffset;
-                    }
-                    
-                    if (self.footerView)
-                        self.footerView.frame = [self footerViewFrame];
-                    
-                } completion:^(BOOL finished) {
-                    self.pauseCrossfadeAnimation = NO;
-                    
-                    if (completionHandler)
-                        completionHandler();
-                }];
-            };
-            
-            if (sortedVisibleCellIndices.count) {
-                // Wait for every spring to settle before layout can recycle cells.
-                __block NSUInteger remainingAnimations = sortedVisibleCellIndices.count;
-                //reset the size of all of the remaining cells before they move
-                NSInteger i = 0; //i is used to add a cascading delay in front of cells
-                for (NSNumber *key in sortedVisibleCellIndices)
-                {
-                    NSInteger index = key.integerValue;
-                    TOGridViewCell *cell = self.visibleCells[key];
-                    
-                    //change the size of the cell as necessary
-                    CGRect frame = cell.frame;
-                    frame.size = [self sizeOfCellAtIndex:index];
-                    cell.frame = frame;
-                    
-                    // Keep each moving cell's appearance in step with the remapped selection.
-                    BOOL selected = [self isCellSelectedAtIndex:index];
-                    if (cell.selected != selected)
-                        [cell setSelected:selected animated:NO];
-                    
-                    //change the origin
-                    CGPoint newOrigin = [self originOfCellAtIndex:index];
-                    if ((NSInteger)cell.frame.origin.y != (NSInteger)newOrigin.y)
-                        [self.cellContainerView bringSubviewToFront:cell];
-                    
-                    //if this cell is truly moving a sizable distance, add a delay to the animation
-                    //(Otherwise it'll look like cells down the page take longer to move than others)
-                    if ((NSInteger)cell.frame.origin.y != (NSInteger)newOrigin.y && (NSInteger)cell.frame.origin.x != (NSInteger)newOrigin.x)
-                        i++;
-                    
-                    TOGridViewAnimateReordering(i * TOGridViewReorderStaggerDelay, ^{
-                        CGRect frame = cell.frame;
-                        frame.origin = newOrigin;
-                        
-                        //cap how far it can move up so it doesn't just shoot off so quickly that it becomes invisible
-                        if (CGRectGetMaxY(cell.frame) - (newOrigin.y+CGRectGetHeight(self.bounds)) > CGRectGetHeight(self.bounds))
-                            frame.origin.y = CGRectGetMinY(cell.frame) - (CGRectGetHeight(self.bounds)+CGRectGetHeight(cell.frame));
-                        
-                        cell.frame = frame;
-                    }, ^(BOOL finished) {
-                        if (--remainingAnimations != 0)
-                            return;
-                        
-                        completionBlock();
-                    });
-                }
-            }
-            else {
-                completionBlock();
-            }
+    self.visibleCells = remappedCells;
+
+    // Balance willDisplayCell: for cells leaving because their items were deleted.
+    if (_gridViewFlags.delegateDidEndDisplayingCell) {
+        [self enumerateCellDictionary:deletedCellsByIndex withBlock:^(NSInteger index, TOGridViewCell *cell) {
+            [self.delegate gridView:self didEndDisplayingCell:cell atIndex:index];
         }];
     }
-    else
+
+    if (!animated)
     {
-        //loop through all of the cells to delete and remove them
-        for (TOGridViewCell *cell in visibleCellsToDelete)
-        {
-            [self endDisplayingDeletedCell:cell];
-            [cell removeFromSuperview];
-            [cell setSelected:NO animated:NO];
-            [self.visibleCells removeObjectsForKeys:[self.visibleCells allKeysForObject:cell]];
-            [self.recycledCells addObject:cell];
-        }
-        
-        [self updateVisibleCellKeysWithDictionary:updatedCellKeys];
+        for (TOGridViewCell *cell in deletedCells)
+            [self recycleDeletedCell:cell];
         
         //reposition all of the current cells with their new indices
         [self enumerateCellDictionary:self.visibleCells withBlock:^(NSInteger index, TOGridViewCell *cell) {
@@ -588,9 +416,174 @@ void TOGridViewAnimateReordering(NSTimeInterval delay, void (^animations)(void),
         
         if (completionHandler)
             completionHandler();
+        return YES;
+    }
+
+    NSUInteger generation = ++self.deletionGeneration;
+    self.deletingCells = deletedCells;
+    self.deletionCompletionHandler = completionHandler;
+
+    //disable scrolling to allow this animation to complete
+    [self setUserInteractionEnabled:NO];
+    
+    //halt animation
+    CGPoint scrollPoint = self.contentOffset;
+    [self setContentOffset:scrollPoint animated:NO];
+    
+    //stop 'layoutCells' from interacting with this (Since 'layoutSubviews' gets triggered by iOS everytime we add/remove a cell)
+    self.pauseCellLayout = YES;
+    self.pauseCrossfadeAnimation = YES;
+    
+    //reset the animation properties of the deleted cells, just in case
+    for (TOGridViewCell *cell in deletedCells) {
+        cell.alpha      = 1.0f;
+        cell.transform  = CGAffineTransformIdentity;
     }
     
+    //Animate each of the deleted cells to fade out
+    [UIView animateWithDuration:0.15f delay:0.0f options:UIViewAnimationOptionCurveEaseInOut animations:^{
+        for (TOGridViewCell *cell in deletedCells)
+        {
+            cell.alpha = 0.0f;
+            cell.transform = CGAffineTransformScale(CGAffineTransformIdentity, 0.5f, 0.5f);
+        }
+    } completion:^(BOOL done) {
+        if (generation != self.deletionGeneration)
+            return;
+        
+        //once animated out, recycle each deleted cell
+        [self recycleDeletingCells];
+        [self moveCellsAfterDeletionWithGeneration:generation];
+    }];
+    
     return YES;
+}
+
+- (void)moveCellsAfterDeletionWithGeneration:(NSUInteger)generation
+{
+    //Now that the cells are out of the hierarchy, re-calculate which cells should be visible on screen now
+    NSRange newVisibleCells = [self visibleCellRange];
+    //The next cell index below the old to use as the origin basis for all the new cells we create down there
+    NSInteger originCell = (newVisibleCells.location+newVisibleCells.length);
+    
+    //Go through and create each new cell, with their new IDs but leave them in their previous position
+    for (NSInteger i=0; i < newVisibleCells.length; i++)
+    {
+        NSInteger newIndex = newVisibleCells.location+i;
+        
+        TOGridViewCell *newCell = [self cellForIndex:newIndex];
+        if (newCell)
+            continue;
+        
+        // Use the normal display path for state, permissions and callbacks,
+        // then start the cell below the viewport so it slides into place.
+        newCell = [self addCellAtIndex:newIndex dataSourceIndex:newIndex];
+        if (generation != self.deletionGeneration)
+            return; // A display callback interrupted the deletion.
+        CGPoint startOrigin = [self originOfCellAtIndex:originCell++];
+        [UIView performWithoutAnimation:^{
+            newCell.frame = (CGRect){startOrigin, newCell.frame.size};
+        }];
+    }
+    
+    //sort the visible cells into their respective order so we can sort it in the right order
+    NSArray<NSNumber *> *sortedVisibleCellIndices = [[self.visibleCells allKeys] sortedArrayUsingSelector:@selector(compare:)];
+    
+    void (^completionBlock)(void) = ^{
+        if (generation != self.deletionGeneration)
+            return;
+        
+        //reset all of the cells
+        self.pauseCellLayout = NO;
+        [self layoutCells];
+        
+        //clean out the excess recycled cells
+        NSInteger maxNumberOfCellsInScreen = ceil(CGRectGetHeight(self.bounds) / self.rowHeight) * self.numberOfCellsPerRow;
+        NSInteger numberOfCells = [self.recycledCells count] + [self.visibleCells count];
+        if (numberOfCells > maxNumberOfCellsInScreen && [self.visibleCells count] <= maxNumberOfCellsInScreen)
+        {
+            while (numberOfCells > maxNumberOfCellsInScreen)
+            {
+                if ([self.recycledCells count] == 0)
+                    break;
+                
+                [self.recycledCells removeObjectAtIndex:0];
+                numberOfCells--;
+            }
+        }
+        
+        //reenable user interaction
+        [self setUserInteractionEnabled:YES];
+        
+        [UIView animateWithDuration:0.30f animations:^{
+            self.contentSize = [self contentSizeOfScrollView];
+            
+            if (self.contentOffset.y + CGRectGetHeight(self.bounds) > self.contentSize.height) {
+                CGPoint contentOffset = self.contentOffset;
+                contentOffset.y = self.contentSize.height - CGRectGetHeight(self.bounds);
+                self.contentOffset = contentOffset;
+            }
+            
+            if (self.footerView)
+                self.footerView.frame = [self footerViewFrame];
+            
+        } completion:^(BOOL finished) {
+            if (generation != self.deletionGeneration)
+                return;
+            [self finishDeletion];
+        }];
+    };
+    
+    if (sortedVisibleCellIndices.count == 0) {
+        completionBlock();
+        return;
+    }
+    
+    // Wait for every spring to settle before layout can recycle cells.
+    __block NSUInteger remainingAnimations = sortedVisibleCellIndices.count;
+    //reset the size of all of the remaining cells before they move
+    NSInteger i = 0; //i is used to add a cascading delay in front of cells
+    for (NSNumber *key in sortedVisibleCellIndices)
+    {
+        NSInteger index = key.integerValue;
+        TOGridViewCell *cell = self.visibleCells[key];
+        
+        //change the size of the cell as necessary
+        CGRect frame = cell.frame;
+        frame.size = [self sizeOfCellAtIndex:index];
+        cell.frame = frame;
+        
+        // Keep each moving cell's appearance in step with the remapped selection.
+        BOOL selected = [self isCellSelectedAtIndex:index];
+        if (cell.selected != selected)
+            [cell setSelected:selected animated:NO];
+        
+        //change the origin
+        CGPoint newOrigin = [self originOfCellAtIndex:index];
+        if ((NSInteger)cell.frame.origin.y != (NSInteger)newOrigin.y)
+            [self.cellContainerView bringSubviewToFront:cell];
+        
+        //if this cell is truly moving a sizable distance, add a delay to the animation
+        //(Otherwise it'll look like cells down the page take longer to move than others)
+        if ((NSInteger)cell.frame.origin.y != (NSInteger)newOrigin.y && (NSInteger)cell.frame.origin.x != (NSInteger)newOrigin.x)
+            i++;
+        
+        TOGridViewAnimateReordering(i * TOGridViewReorderStaggerDelay, ^{
+            CGRect frame = cell.frame;
+            frame.origin = newOrigin;
+            
+            //cap how far it can move up so it doesn't just shoot off so quickly that it becomes invisible
+            if (CGRectGetMaxY(cell.frame) - (newOrigin.y+CGRectGetHeight(self.bounds)) > CGRectGetHeight(self.bounds))
+                frame.origin.y = CGRectGetMinY(cell.frame) - (CGRectGetHeight(self.bounds)+CGRectGetHeight(cell.frame));
+            
+            cell.frame = frame;
+        }, ^(BOOL finished) {
+            if (generation != self.deletionGeneration || --remainingAnimations != 0)
+                return;
+            
+            completionBlock();
+        });
+    }
 }
 
 - (BOOL)performReloadAtIndices:(NSArray<NSNumber *> *)indices
@@ -602,6 +595,7 @@ void TOGridViewAnimateReordering(NSTimeInterval delay, void (^animations)(void),
     _cellLayoutGeneration++;
     [self invalidatePrefetching];
     [self finishInsertion];
+    [self finishDeletion];
     
     for (NSNumber *index in indices)
     {

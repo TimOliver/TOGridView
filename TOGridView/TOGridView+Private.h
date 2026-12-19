@@ -146,6 +146,12 @@ FOUNDATION_EXPORT void TOGridViewAnimateReordering(NSTimeInterval delay, void (^
 @property (nonatomic, copy) NSArray<TOGridViewCell *> *insertingCells;
 @property (nonatomic, assign) NSUInteger insertionGeneration;
 
+/* One completion and one generation per animated deletion. Deleted cells fade out of the
+   hierarchy, while the model and visible-cell keys already describe the final state. */
+@property (nonatomic, copy) void (^deletionCompletionHandler)(void);
+@property (nonatomic, copy) NSArray<TOGridViewCell *> *deletingCells;
+@property (nonatomic, assign) NSUInteger deletionGeneration;
+
 /* When rendering, completely can any calls to layoutSubviews in that interim */
 @property (nonatomic, assign) BOOL freezeLayoutSubviews;
 /* Temporarily halt laying out cells if we need to do something manually that causes iOS to call 'layoutSubViews' */
@@ -193,6 +199,7 @@ FOUNDATION_EXPORT void TOGridViewAnimateReordering(NSTimeInterval delay, void (^
 - (void)finishInsertion;
 - (void)finishInsertionWithLayout:(BOOL)layout;
 - (BOOL)performDeletionAtIndices:(NSArray<NSNumber *> *)indices animated:(BOOL)animated completionHandler:(void (^)(void))completionHandler;
+- (void)finishDeletion;
 - (BOOL)performReloadAtIndices:(NSArray<NSNumber *> *)indices;
 - (BOOL)performSelectionAtIndices:(NSArray<NSNumber *> *)indices animated:(BOOL)animated;
 - (BOOL)performDeselectionAtIndices:(NSArray<NSNumber *> *)indices;
