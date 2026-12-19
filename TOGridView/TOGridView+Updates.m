@@ -60,22 +60,9 @@ void TOGridViewAnimateReordering(NSTimeInterval delay, void (^animations)(void),
     }];
 }
 
-- (void)updateSelectedCellKeysWithDictionary:(NSDictionary<NSNumber *, NSNumber *> *)updatedCells
+- (BOOL)isCellSelectedAtIndex:(NSInteger)index
 {
-    if (self.selectedCells.count == 0)
-        return;
-    
-    //Make a copy off the main list to work off (So we don't overwrite older values as we go)
-    NSSet<NSNumber *> *selectedCellsCopy = [self.selectedCells copy];
-    
-    [updatedCells enumerateKeysAndObjectsUsingBlock:^(NSNumber *oldKey, NSNumber *newKey, BOOL *stop) {
-        //skip if the cell isn't selected
-        if ([selectedCellsCopy containsObject:oldKey] == NO)
-            return;
-        
-        [self.selectedCells removeObject:oldKey];
-        [self.selectedCells addObject:newKey];
-    }];
+    return self.allowsSelectionDuringEditing && self.editing && [self.selectedCells containsObject:@(index)];
 }
 
 - (BOOL)performInsertionAtIndices:(NSArray<NSNumber *> *)indices animated:(BOOL)animated completionHandler:(void (^)(void))completionHandler
@@ -313,15 +300,30 @@ void TOGridViewAnimateReordering(NSTimeInterval delay, void (^animations)(void),
     
     //make the new number of cells formal now since we'll need it in a bunch of calculations below
     self.numberOfCells = newNumberOfCells;
+
+    // Remap the whole selection once, including offscreen cells, so adjacent indices cannot collide.
+    NSMutableIndexSet *deletedIndices = [NSMutableIndexSet indexSet];
+    for (NSNumber *number in indices) {
+        if (number.integerValue >= 0)
+            [deletedIndices addIndex:number.integerValue];
+    }
+    if (self.selectedCells) {
+        NSMutableSet<NSNumber *> *remappedSelection = [NSMutableSet set];
+        for (NSNumber *number in self.selectedCells) {
+            NSInteger index = number.integerValue;
+            if (index < 0)
+                [remappedSelection addObject:number];
+            else if (![deletedIndices containsIndex:index])
+                [remappedSelection addObject:@(index - (NSInteger)[deletedIndices countOfIndexesInRange:NSMakeRange(0, index)])];
+        }
+        self.selectedCells = remappedSelection;
+    }
     
     //go through each cell and work out which cells-to-delete are visible.
     NSMutableArray<TOGridViewCell *> *visibleCellsToDelete = [NSMutableArray array];
     for (NSNumber *number in indices)
     {
         NSInteger deleteIndex = number.integerValue;
-        
-        //remember the selected cell indices we need to delete
-        [self.selectedCells removeObject:number];
         
         //if the cell is within the visible screen region, prep it for animation
         if (NSLocationInRange(deleteIndex, visibleCellRange))
@@ -360,16 +362,6 @@ void TOGridViewAnimateReordering(NSTimeInterval delay, void (^animations)(void),
         
         //note the cell that changed so we can update visibleCells once this loop is complete
         [updatedCellKeys setObject:@(newIndex) forKey:@(index)];
-        
-        //if this cell is selected, update its index in the selected array
-        if (self.allowsSelectionDuringEditing) {
-            NSNumber *prevIndex = @(index);
-            if ([self.selectedCells containsObject:prevIndex])
-            {
-                [self.selectedCells removeObject:prevIndex];
-                [self.selectedCells addObject:@(newIndex)];
-            }
-        }
         
         if (shouldAnimateFromFirstVisibleCell)
             firstCellToAnimate = newIndex;
@@ -422,7 +414,6 @@ void TOGridViewAnimateReordering(NSTimeInterval delay, void (^animations)(void),
             
             //update the remaining cells with the new values
             [self updateVisibleCellKeysWithDictionary:updatedCellKeys];
-            [self updateSelectedCellKeysWithDictionary:updatedCellKeys];
             
             //Now that the cells are out of the hierarchy, re-calculate which cells should be visible on screen now
             NSRange newVisibleCells = [self visibleCellRange];
@@ -516,7 +507,10 @@ void TOGridViewAnimateReordering(NSTimeInterval delay, void (^animations)(void),
                     frame.size = [self sizeOfCellAtIndex:index];
                     cell.frame = frame;
                     
-                    [cell setSelected:NO animated:NO];
+                    // Keep each moving cell's appearance in step with the remapped selection.
+                    BOOL selected = [self isCellSelectedAtIndex:index];
+                    if (cell.selected != selected)
+                        [cell setSelected:selected animated:NO];
                     
                     //change the origin
                     CGPoint newOrigin = [self originOfCellAtIndex:index];
@@ -556,12 +550,12 @@ void TOGridViewAnimateReordering(NSTimeInterval delay, void (^animations)(void),
         for (TOGridViewCell *cell in visibleCellsToDelete)
         {
             [cell removeFromSuperview];
+            [cell setSelected:NO animated:NO];
             [self.visibleCells removeObjectsForKeys:[self.visibleCells allKeysForObject:cell]];
             [self.recycledCells addObject:cell];
         }
         
         [self updateVisibleCellKeysWithDictionary:updatedCellKeys];
-        [self updateSelectedCellKeysWithDictionary:updatedCellKeys];
         
         //reposition all of the current cells with their new indices
         [self enumerateCellDictionary:self.visibleCells withBlock:^(NSInteger index, TOGridViewCell *cell) {

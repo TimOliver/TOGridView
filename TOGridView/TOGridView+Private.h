@@ -188,7 +188,7 @@ FOUNDATION_EXPORT void TOGridViewAnimateReordering(NSTimeInterval delay, void (^
 
 @interface TOGridView (Updates)
 - (void)updateVisibleCellKeysWithDictionary:(NSDictionary<NSNumber *, NSNumber *> *)updatedCells;
-- (void)updateSelectedCellKeysWithDictionary:(NSDictionary<NSNumber *, NSNumber *> *)updatedCells;
+- (BOOL)isCellSelectedAtIndex:(NSInteger)index;
 - (BOOL)performInsertionAtIndices:(NSArray<NSNumber *> *)indices animated:(BOOL)animated completionHandler:(void (^)(void))completionHandler;
 - (void)finishInsertion;
 - (void)finishInsertionWithLayout:(BOOL)layout;

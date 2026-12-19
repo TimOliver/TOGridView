@@ -219,3 +219,204 @@
     [self assertVisibleContent];
 }
 @end
+
+// Window-hosted regression tests for edits, selection and dragging.
+@interface TOGridView (UpdateRegressionTesting)
+- (void)layoutCells;
+- (void)layoutGridSubviews;
+- (NSInteger)indexOfCellAtPoint:(CGPoint)point;
+- (void)fireLongPressTimer:(NSTimer *)timer;
+@end
+
+@interface GridFakeTouch : UITouch
+@property (nonatomic, strong) UIView *touchedView;
+@property (nonatomic, weak) UIView *grid;
+@property (nonatomic) CGPoint point; // In grid coordinates.
+@end
+@implementation GridFakeTouch
+- (UIView *)view { return self.touchedView; }
+- (UIWindow *)window { return self.grid.window; }
+- (CGPoint)locationInView:(UIView *)view { return view ? [self.grid convertPoint:self.point toView:view] : self.point; }
+- (CGPoint)previousLocationInView:(UIView *)view { return [self locationInView:view]; }
+@end
+
+@interface DeceleratingGrid : TOGridView
+@end
+@implementation DeceleratingGrid
+- (BOOL)isDecelerating { return YES; }
+@end
+
+@interface GridUpdateRegressionTests : XCTestCase <TOGridViewDataSource, TOGridViewDelegate>
+@property (nonatomic, strong) UIWindow *window;
+@property (nonatomic, strong) TOGridView *grid;
+@property (nonatomic, strong) NSMutableArray<NSNumber *> *items;
+@property (nonatomic, strong) NSMutableArray<NSNumber *> *displayed;
+@property (nonatomic, strong) NSMutableArray<NSNumber *> *ended;
+@property (nonatomic, strong) NSMutableSet<NSNumber *> *uneditableItems;
+@property (nonatomic, copy) void (^onMove)(NSInteger from, NSInteger to);
+@property (nonatomic) CGSize cellSize;
+@property (nonatomic) UIEdgeInsets insets;
+@property (nonatomic) BOOL allocatesCells;
+@property (nonatomic, strong) NSMutableArray<NSNumber *> *scrollOffsets;
+@end
+
+@implementation GridUpdateRegressionTests
+- (void)setUp
+{
+    [super setUp];
+    self.items = [NSMutableArray new];
+    for (NSUInteger i = 0; i < 60; i++) [self.items addObject:@(i)];
+    self.displayed = [NSMutableArray new]; self.ended = [NSMutableArray new];
+    self.uneditableItems = [NSMutableSet new];
+    self.cellSize = CGSizeMake(100, 80);
+    self.insets = UIEdgeInsetsZero;
+    self.allocatesCells = NO;
+    self.scrollOffsets = [NSMutableArray new];
+    UIWindowScene *scene = (UIWindowScene *)UIApplication.sharedApplication.connectedScenes.anyObject;
+    self.window = [[UIWindow alloc] initWithWindowScene:scene];
+    self.window.rootViewController = [UIViewController new];
+    [self.window makeKeyAndVisible];
+    self.grid = [[TOGridView alloc] initWithFrame:CGRectMake(0, 0, 300, 300)];
+    self.grid.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
+    self.grid.dataSource = self; self.grid.delegate = self;
+    [self.window.rootViewController.view addSubview:self.grid];
+    [self.grid layoutIfNeeded];
+    [self.displayed removeAllObjects];
+}
+- (void)tearDown
+{
+    self.onMove = nil;
+    [self.grid removeFromSuperview];
+    self.grid = nil;
+    self.window.hidden = YES; self.window = nil;
+    [super tearDown];
+}
+- (NSUInteger)numberOfCellsInGridView:(TOGridView *)gridView { return self.items.count; }
+- (NSUInteger)numberOfCellsPerRowForGridView:(TOGridView *)gridView { return 3; }
+- (CGSize)sizeOfCellsForGridView:(TOGridView *)gridView { return self.cellSize; }
+- (UIEdgeInsets)boundaryInsetsForGridView:(TOGridView *)gridView { return self.insets; }
+- (void)scrollViewDidScroll:(UIScrollView *)scrollView { [self.scrollOffsets addObject:@(scrollView.contentOffset.y)]; }
+- (BOOL)gridView:(TOGridView *)gridView canMoveCellAtIndex:(NSInteger)index { return YES; }
+- (BOOL)gridView:(TOGridView *)gridView canEditCellAtIndex:(NSInteger)index { return ![self.uneditableItems containsObject:self.items[index]]; }
+- (TOGridViewCell *)gridView:(TOGridView *)gridView cellForIndex:(NSInteger)index
+{
+    TOGridViewCell *cell = self.allocatesCells ? [[TOGridViewCell alloc] initWithFrame:CGRectZero] : [gridView dequeueReusableCell];
+    cell.accessibilityValue = self.items[index].stringValue;
+    return cell;
+}
+- (void)gridView:(TOGridView *)gridView willDisplayCell:(TOGridViewCell *)cell atIndex:(NSInteger)index { [self.displayed addObject:@(index)]; }
+- (void)gridView:(TOGridView *)gridView didEndDisplayingCell:(TOGridViewCell *)cell atIndex:(NSInteger)index { [self.ended addObject:@(index)]; }
+- (void)gridView:(TOGridView *)gridView didMoveCellAtIndex:(NSInteger)prevIndex toIndex:(NSInteger)newIndex
+{
+    NSNumber *item = self.items[prevIndex];
+    [self.items removeObjectAtIndex:prevIndex];
+    [self.items insertObject:item atIndex:newIndex];
+    if (self.onMove) self.onMove(prevIndex, newIndex);
+}
+
+- (void)assertVisibleContent
+{
+    NSRange range = self.grid.visibleCellRange;
+    XCTAssertEqual(self.grid.visibleCellViews.count, range.length);
+    for (NSUInteger index = range.location; index < NSMaxRange(range); index++) {
+        TOGridViewCell *cell = [self.grid cellForIndex:index];
+        XCTAssertEqualObjects(cell.accessibilityValue, self.items[index].stringValue, @"index %lu", (unsigned long)index);
+        XCTAssertTrue(CGRectEqualToRect(cell.frame, [self.grid rectOfCellAtIndex:index]), @"index %lu", (unsigned long)index);
+    }
+    // Every cell view in the container is tracked; nothing is left behind.
+    UIView *container = [self.grid valueForKey:@"cellContainerView"];
+    XCTAssertEqualObjects([NSSet setWithArray:container.subviews], [NSSet setWithArray:self.grid.visibleCellViews]);
+}
+- (NSArray<NSNumber *> *)selectedItems
+{
+    NSMutableArray *items = [NSMutableArray array];
+    for (NSNumber *index in self.grid.indicesOfSelectedCells) [items addObject:self.items[index.integerValue]];
+    return items;
+}
+- (void)assertVisibleSelectionMatchesModel
+{
+    NSSet *selected = [NSSet setWithArray:self.grid.indicesOfSelectedCells];
+    NSRange range = self.grid.visibleCellRange;
+    for (NSUInteger index = range.location; index < NSMaxRange(range); index++)
+        XCTAssertEqual([self.grid cellForIndex:index].selected, [selected containsObject:@(index)], @"index %lu", (unsigned long)index);
+}
+- (void)deleteItemsAtIndices:(NSArray<NSNumber *> *)indices animated:(BOOL)animated
+{
+    NSMutableIndexSet *set = [NSMutableIndexSet indexSet];
+    for (NSNumber *index in indices) [set addIndex:index.unsignedIntegerValue];
+    [self.items removeObjectsAtIndexes:set];
+    XCTestExpectation *done = [self expectationWithDescription:@"deleted"];
+    [self.grid deleteCellsAtIndices:indices animated:animated completionHandler:^{ [done fulfill]; }];
+    [self waitForExpectations:@[done] timeout:5];
+}
+- (void)beginSelecting
+{
+    self.grid.allowsSelectionDuringEditing = YES;
+    [self.grid setEditing:YES animated:NO];
+}
+
+- (void)waitForSeconds:(NSTimeInterval)seconds
+{
+    XCTestExpectation *never = [self expectationWithDescription:@"settle"];
+    never.inverted = YES;
+    [self waitForExpectations:@[never] timeout:seconds];
+}
+- (CGPoint)centerOfCellAtIndex:(NSInteger)index
+{
+    CGRect rect = [self.grid rectOfCellAtIndex:index];
+    return CGPointMake(CGRectGetMidX(rect), CGRectGetMidY(rect));
+}
+- (GridFakeTouch *)beginDraggingCellAtIndex:(NSInteger)index
+{
+    TOGridViewCell *cell = [self.grid cellForIndex:index];
+    GridFakeTouch *touch = [GridFakeTouch new];
+    touch.grid = self.grid; touch.touchedView = cell; touch.point = cell.center;
+    NSTimer *timer = [NSTimer timerWithTimeInterval:60 target:self selector:@selector(description) userInfo:touch repeats:NO];
+    [self.grid fireLongPressTimer:timer];
+    [timer invalidate];
+    XCTAssertEqualObjects([self.grid valueForKey:@"draggingCell"], cell);
+    return touch;
+}
+- (void)moveTouch:(GridFakeTouch *)touch toIndex:(NSInteger)index
+{
+    touch.point = [self centerOfCellAtIndex:index];
+    [self.grid touchesMoved:[NSSet setWithObject:touch] withEvent:nil];
+}
+- (void)endTouch:(GridFakeTouch *)touch
+{
+    [self.grid touchesEnded:[NSSet setWithObject:touch] withEvent:nil];
+}
+
+#pragma mark - Deletion
+
+- (void)testDeletionRemapsEverySelectedIndexOnce
+{
+    for (NSNumber *animated in @[@NO, @YES]) {
+        [self setUp];
+        [self beginSelecting];
+        [self.grid selectCellsAtIndices:@[@5, @6, @40] animated:NO];
+        [self deleteItemsAtIndices:@[@0] animated:animated.boolValue];
+        XCTAssertEqualObjects(self.grid.indicesOfSelectedCells, (@[@4, @5, @39]));
+        XCTAssertEqualObjects(self.selectedItems, (@[@5, @6, @40]));
+        [self assertVisibleSelectionMatchesModel];
+        [self tearDown];
+    }
+}
+- (void)testDeletingSelectedAndUnselectedCellsKeepsTheRemainingSelection
+{
+    [self beginSelecting];
+    [self.grid selectCellsAtIndices:@[@1, @2, @7] animated:NO];
+    [self deleteItemsAtIndices:@[@2, @4] animated:YES];
+    XCTAssertEqualObjects(self.grid.indicesOfSelectedCells, (@[@1, @5]));
+    XCTAssertEqualObjects(self.selectedItems, (@[@1, @7]));
+    [self assertVisibleSelectionMatchesModel];
+    [self assertVisibleContent];
+}
+#pragma mark - Header and footer
+
+- (CGFloat)expectedFooterOrigin
+{
+    CGFloat header = CGRectGetHeight(self.grid.headerView.frame);
+    return header + ceil(self.items.count / 3.0) * self.cellSize.height;
+}
+@end
