@@ -1,5 +1,8 @@
 import XCTest
 import UIKit
+#if SWIFT_PACKAGE
+import TOGridView
+#endif
 
 // Built in Swift 6 mode: UIKit callbacks must be compatible with main-actor state.
 @MainActor
