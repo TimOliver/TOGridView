@@ -1,11 +1,35 @@
 # TOGridView 
-A small, customizable grid view for iOS. The example app targets **iOS 15 and later**.
+A small, customizable grid view for iOS 15 and later.
 
-![TOGridView on iPad in Portrait](https://raw.github.com/TimOliver/TOGridView/master/Screenshots/iPad_Portrait_t.jpg)
+![TOGridView on iPad in Portrait](Screenshots/iPad_Portrait_t.jpg)
 
-[Portrait Screenshot](https://raw.github.com/TimOliver/TOGridView/master/Screenshots/iPad_Portrait.jpg) 
+[Portrait Screenshot](Screenshots/iPad_Portrait.jpg) 
 | 
-[Landscape Screenshot](https://raw.github.com/TimOliver/TOGridView/master/Screenshots/iPad_Landscape.jpg)
+[Landscape Screenshot](Screenshots/iPad_Landscape.jpg)
+
+## Installation
+
+### Swift Package Manager
+
+In Xcode, choose **File > Add Package Dependencies…** and enter:
+
+```
+https://github.com/TimOliver/TOGridView.git
+```
+
+Or add it to your `Package.swift`:
+
+```swift
+dependencies: [
+    .package(url: "https://github.com/TimOliver/TOGridView.git", from: "1.0.0")
+]
+```
+
+Then import it with `@import TOGridView;` in Objective-C, or `import TOGridView` in Swift.
+
+### Manual installation
+
+Copy the `TOGridView` folder into your project and compile all of its `.m` files (see [Implementation layout and integration](#implementation-layout-and-integration)).
 
 ## Running the example
 
@@ -114,7 +138,7 @@ The public API remains in `TOGridView.h` and `TOGridViewCell.h`. The grid's impl
 | `TOGridView+Prefetching.m` | Data requests, cell preparation, caching, and scheduling |
 | `TOGridView+Private.h` | Internal instance storage, properties, and category declarations |
 
-When copying the library into an app, compile **all `.m` files in the `TOGridView` directory** and keep the private header alongside them. Client code only needs to import the public headers; do not publish `TOGridView+Private.h` as a framework's public header. If distributing the sources as a static library, add `-ObjC` to the consuming target's **Other Linker Flags** so the linker loads the category implementations. The example compiles the sources directly and does not need this flag.
+When copying the library into an app, compile **all `.m` files in the `TOGridView` directory** and keep the private header alongside them. Client code only needs to import the public headers; do not publish `TOGridView+Private.h` as a framework's public header. Swift Package Manager links the library as a single object file, so its categories are always loaded and no extra flags are needed. If distributing the sources as a static library yourself, add `-ObjC` to the consuming target's **Other Linker Flags** so the linker loads the category implementations. The example compiles the sources directly and does not need this flag.
 
 The categories share the grid's existing state. Public selectors and overridable geometry/reuse methods remain in the primary implementation. UIKit overrides delegate to private helpers where needed; callers and subclasses continue to use the same API.
 
