@@ -559,7 +559,9 @@
         id completionBlock = ^(BOOL complete) {
             if (dragging == NO) {
                 cell.layer.shouldRasterize = NO;
-                [self.cellContainerView addSubview:cell];
+                // Layout may have recycled the cell while it settled; don't revive it.
+                if ([self indexOfVisibleCell:cell] != NSNotFound)
+                    [self.cellContainerView addSubview:cell];
             }
         };
         
@@ -581,8 +583,10 @@
             CGRect frame = cell.frame;
             frame.origin = [self originOfCellAtIndex:index];
             cell.frame = frame;
+            cell.layer.shouldRasterize = NO;
             
-            [self.cellContainerView addSubview:cell];
+            if ([self indexOfVisibleCell:cell] != NSNotFound)
+                [self.cellContainerView addSubview:cell];
         }
     }
 }

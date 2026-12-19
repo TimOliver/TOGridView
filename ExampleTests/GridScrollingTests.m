@@ -605,4 +605,22 @@
     [self assertVisibleSelectionMatchesModel];
     [self assertVisibleContent];
 }
+- (void)testDroppedCellIsNotReinsertedAfterBeingRecycled
+{
+    self.allocatesCells = YES;
+    [self.grid setEditing:YES animated:NO];
+    TOGridViewCell *dragged = [self.grid cellForIndex:0];
+    GridFakeTouch *touch = [self beginDraggingCellAtIndex:0];
+    [self moveTouch:touch toIndex:2];
+    [self endTouch:touch];
+    // Scroll away before the drop spring finishes.
+    self.grid.contentOffset = CGPointMake(0, 1200);
+    [self.grid layoutCells];
+    XCTAssertNil(dragged.superview);
+    [self expectationForPredicate:[NSPredicate predicateWithFormat:@"layer.shouldRasterize == NO"] evaluatedWithObject:dragged handler:nil];
+    [self waitForExpectationsWithTimeout:5 handler:nil];
+    [self waitForSeconds:0.2];
+    XCTAssertNil(dragged.superview);
+    [self assertVisibleContent];
+}
 @end
