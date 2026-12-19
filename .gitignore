@@ -1,4 +1,10 @@
 .DS_Store
-/TOGridViewExample.xcodeproj/project.xcworkspace/xcuserdata/Tim.xcuserdatad/UserInterfaceState.xcuserstate
-/TOGridViewExample.xcodeproj/xcuserdata/Tim.xcuserdatad/xcschemes/TOGridView.xcscheme
 /Benchmarks
+
+# Xcode
+xcuserdata/
+*.xccheckout
+
+# Swift Package Manager
+.build/
+.swiftpm/
