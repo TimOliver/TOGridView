@@ -108,9 +108,10 @@
             self.highlightedBackgroundView.alpha = alpha;
         }
         completion:^(BOOL finished) {
+            // The crossfade is over, so the content can be opaque again.
             if (self.highlighted == NO) {
                 self.highlightedBackgroundView.hidden = YES;
-                [self setNeedsTransparentContent:YES];
+                [self setNeedsTransparentContent:NO];
             }
         }];
 
@@ -188,9 +189,10 @@
         }
         completion:^(BOOL finished)
         {
+             // The crossfade is over, so the content can be opaque again.
              if (self.selected == NO) {
                  self.selectedBackgroundView.hidden = YES;
-                 [self setNeedsTransparentContent:YES];
+                 [self setNeedsTransparentContent:NO];
              }
         }];
         

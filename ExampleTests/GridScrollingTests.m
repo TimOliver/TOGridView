@@ -714,4 +714,31 @@
     XCTAssertEqualWithAccuracy(self.grid.contentOffset.y, self.grid.contentSize.height + 50 - 320, 0.5);
 }
 
+#pragma mark - Cell state
+
+- (void)testAnimatedUnhighlightAndDeselectRestoreOpaqueContent
+{
+    TOGridViewCell *cell = [[TOGridViewCell alloc] initWithFrame:CGRectMake(0, 0, 100, 80)];
+    cell.highlightedBackgroundView = [UIView new];
+    cell.selectedBackgroundView = [UIView new];
+    UILabel *label = [UILabel new];
+    label.backgroundColor = cell.backgroundColor;
+    [cell.contentView addSubview:label];
+    [self.window.rootViewController.view addSubview:cell];
+
+    [cell setHighlighted:YES animated:NO];
+    XCTAssertEqualObjects(label.backgroundColor, UIColor.clearColor);
+    [cell setHighlighted:NO animated:YES];
+    [self expectationForPredicate:[NSPredicate predicateWithFormat:@"hidden == YES"] evaluatedWithObject:cell.highlightedBackgroundView handler:nil];
+    [self waitForExpectationsWithTimeout:5 handler:nil];
+    XCTAssertEqualObjects(label.backgroundColor, cell.backgroundColor);
+
+    [cell setSelected:YES animated:NO];
+    XCTAssertEqualObjects(label.backgroundColor, UIColor.clearColor);
+    [cell setSelected:NO animated:YES];
+    [self expectationForPredicate:[NSPredicate predicateWithFormat:@"hidden == YES"] evaluatedWithObject:cell.selectedBackgroundView handler:nil];
+    [self waitForExpectationsWithTimeout:5 handler:nil];
+    XCTAssertEqualObjects(label.backgroundColor, cell.backgroundColor);
+    [cell removeFromSuperview];
+}
 @end
