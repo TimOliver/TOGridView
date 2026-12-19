@@ -541,4 +541,27 @@
     [self assertVisibleContent];
 }
 
+#pragma mark - Selection setup
+
+- (void)testSelectionWorksWhenEnabledAfterEditingBegins
+{
+    [self.grid setEditing:YES animated:NO];
+    self.grid.allowsSelectionDuringEditing = YES;
+    [self.grid selectCellAtIndex:2 animated:NO];
+    XCTAssertEqualObjects(self.grid.indicesOfSelectedCells, @[@2]);
+    XCTAssertTrue([self.grid cellForIndex:2].selected);
+}
+- (void)testEditingPropertyUsesTheEditingTransition
+{
+    self.grid.allowsSelectionDuringEditing = YES;
+    self.grid.editing = YES;
+    XCTAssertTrue([self.grid cellForIndex:0].editing);
+    [self.grid selectCellAtIndex:2 animated:NO];
+    XCTAssertEqualObjects(self.grid.indicesOfSelectedCells, @[@2]);
+    self.grid.editing = NO;
+    XCTAssertFalse([self.grid cellForIndex:0].editing);
+    XCTAssertFalse([self.grid cellForIndex:2].selected);
+    XCTAssertEqualObjects(self.grid.indicesOfSelectedCells, @[]);
+}
+
 @end

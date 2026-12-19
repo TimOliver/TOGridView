@@ -611,6 +611,35 @@ static const NSTimeInterval TOGridViewScrollAnimationDuration = 0.5;
     }
 }
 
+/* The property setter performs the same transition as the explicit method. */
+- (void)setEditing:(BOOL)editing
+{
+    [self setEditing:editing animated:NO];
+}
+
+- (void)setAllowsSelectionDuringEditing:(BOOL)allowsSelectionDuringEditing
+{
+    if (_allowsSelectionDuringEditing == allowsSelectionDuringEditing)
+        return;
+    _allowsSelectionDuringEditing = allowsSelectionDuringEditing;
+    // Prepared cells captured the previous selection policy.
+    _cellLayoutGeneration++;
+    [self invalidateCellPreparation];
+    if (!self.editing)
+        return;
+    
+    // Editing already began, so start or end the selection store now.
+    if (allowsSelectionDuringEditing) {
+        if (self.selectedCells == nil)
+            self.selectedCells = [NSMutableSet set];
+    } else {
+        self.selectedCells = nil;
+        [self enumerateCellDictionary:self.visibleCells withBlock:^(NSInteger index, TOGridViewCell *cell) {
+            [cell setSelected:NO animated:NO];
+        }];
+    }
+}
+
 - (void)setEditing:(BOOL)editing animated:(BOOL)animated
 {
     [self invalidateCellPreparation];
