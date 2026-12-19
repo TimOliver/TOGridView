@@ -274,8 +274,25 @@ void TOGridViewAnimateReordering(NSTimeInterval delay, void (^animations)(void),
 
 - (BOOL)performDeletionAtIndices:(NSArray<NSNumber *> *)indices animated:(BOOL)animated completionHandler:(void (^)(void))completionHandler
 {
-    if ([indices count] == 0)
+    if ([indices count] == 0) {
+        if (completionHandler)
+            completionHandler();
         return YES;
+    }
+
+    // Indices describe positions in the data source before the deletion. Validate
+    // everything before any state changes, as insertion does.
+    NSInteger oldNumberOfCells = self.numberOfCells;
+    NSMutableIndexSet *deletedIndices = [NSMutableIndexSet indexSet];
+    for (NSNumber *number in indices) {
+        NSInteger index = number.integerValue;
+        if (index < 0 || index >= oldNumberOfCells || ![number isEqualToNumber:@(index)] || [deletedIndices containsIndex:index])
+            [NSException raise:NSInvalidArgumentException format:@"Deletion indices must be unique positions in the original data source: %@.", indices];
+        [deletedIndices addIndex:index];
+    }
+    NSInteger newNumberOfCells = [self.dataSource numberOfCellsInGridView:self];
+    if (newNumberOfCells != oldNumberOfCells - (NSInteger)deletedIndices.count)
+        [NSException raise:NSInternalInconsistencyException format:@"Update the data source before deletion: expected %ld cells, got %ld.", (long)(oldNumberOfCells - (NSInteger)deletedIndices.count), (long)newNumberOfCells];
 
     [self invalidatePrefetching];
     [self finishInsertion];
@@ -293,20 +310,10 @@ void TOGridViewAnimateReordering(NSTimeInterval delay, void (^animations)(void),
     //Hang onto the final cell that will be animated after the offset is applied
     __block NSInteger lastVisibleCell = 0;
     
-    //Make sure that the dataSource has already updated the number of cells, otherwise all our calculations below will break
-    NSInteger newNumberOfCells = [self.dataSource numberOfCellsInGridView:self];
-    if (newNumberOfCells > self.numberOfCells - [indices count])
-        [NSException raise:@"Invalid dataSource!" format:@"Data source needs to be updated before cells can be deleted. Number of cells was %ld when it needed to be %ld", (long)self.numberOfCells, (long)newNumberOfCells];
-    
     //make the new number of cells formal now since we'll need it in a bunch of calculations below
     self.numberOfCells = newNumberOfCells;
 
     // Remap the whole selection once, including offscreen cells, so adjacent indices cannot collide.
-    NSMutableIndexSet *deletedIndices = [NSMutableIndexSet indexSet];
-    for (NSNumber *number in indices) {
-        if (number.integerValue >= 0)
-            [deletedIndices addIndex:number.integerValue];
-    }
     if (self.selectedCells) {
         NSMutableSet<NSNumber *> *remappedSelection = [NSMutableSet set];
         for (NSNumber *number in self.selectedCells) {

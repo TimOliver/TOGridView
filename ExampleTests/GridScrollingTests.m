@@ -412,6 +412,26 @@
     [self assertVisibleSelectionMatchesModel];
     [self assertVisibleContent];
 }
+- (void)testDeletionRejectsInconsistentDataSourcesAndIndices
+{
+    [self.items removeObjectsInRange:NSMakeRange(0, 2)];
+    XCTAssertThrows([self.grid deleteCellAtIndex:0 animated:NO]);
+    [self setUp];
+    [self.items removeObjectAtIndex:1];
+    XCTAssertThrows(([self.grid deleteCellsAtIndices:@[@1, @1] animated:NO]));
+    [self setUp];
+    [self.items removeObjectAtIndex:1];
+    XCTAssertThrows(([self.grid deleteCellsAtIndices:@[@100] animated:NO]));
+    [self setUp];
+    [self.items removeObjectAtIndex:1];
+    XCTAssertThrows(([self.grid deleteCellsAtIndices:@[@(-1)] animated:NO]));
+}
+- (void)testEmptyDeletionCallsItsCompletionHandler
+{
+    __block NSUInteger calls = 0;
+    XCTAssertTrue([self.grid deleteCellsAtIndices:@[] animated:YES completionHandler:^{ calls++; }]);
+    XCTAssertEqual(calls, 1);
+}
 #pragma mark - Header and footer
 
 - (CGFloat)expectedFooterOrigin
