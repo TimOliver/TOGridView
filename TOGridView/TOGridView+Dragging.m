@@ -451,8 +451,18 @@
             
             // Report the move only once the grid is consistent again: the delegate
             // typically updates its model here, and may reload the grid.
-            if (_gridViewFlags.delegateDidMoveCell)
+            if (_gridViewFlags.delegateDidMoveCell) {
+                NSUInteger generation = _cellLayoutGeneration;
                 [delegate gridView:self didMoveCellAtIndex:previousIndex toIndex:newIndex];
+                // Keep drop targets stationary during the preview. Once the model
+                // has moved, refresh the affected rows unless the delegate reloaded.
+                if (_gridViewFlags.delegateHeightForRow && generation == _cellLayoutGeneration && previousIndex != newIndex) {
+                    NSUInteger first = MIN(previousIndex, newIndex) / self.numberOfCellsPerRow;
+                    NSUInteger last = MAX(previousIndex, newIndex) / self.numberOfCellsPerRow;
+                    NSIndexSet *rows = [NSIndexSet indexSetWithIndexesInRange:NSMakeRange(first, last - first + 1)];
+                    [self refreshHeightsForRows:rows animated:YES];
+                }
+            }
         }
     }
     
@@ -553,6 +563,17 @@
 
 - (void)setCell:(TOGridViewCell *)cell atIndex:(NSInteger)index dragging:(BOOL)dragging animated:(BOOL)animated
 {
+    // Dragging brings the viewport-sized container above these controls.
+    // Restore their hit testing on both drop and cancellation.
+    if (!dragging) {
+        UIView *header = self.headerView;
+        UIView *footer = self.footerView;
+        if (header)
+            [self bringSubviewToFront:header];
+        if (footer)
+            [self bringSubviewToFront:footer];
+    }
+
     //The original transformation state and a slightly scaled version
     CGAffineTransform originTransform   = CGAffineTransformIdentity;
     CGAffineTransform destTransform     = CGAffineTransformScale(originTransform, 1.1f, 1.1f);

@@ -38,6 +38,7 @@ Open `TOGridViewExample.xcodeproj` and choose the shared **TOGridViewExample** s
 The sample uses scene-based windows, a launch-screen configuration, safe-area layout, and columns derived from the available window width. It supports iPhone, iPad, rotation, resizable windows, Dynamic Type, and light/dark appearance. Cell separators are one-pixel views using `UIColor.separatorColor`; the editing controls use SF Symbols. No PNG assets or device-size categories are required.
 
 - Tap **Add** to insert a uniquely numbered cell.
+- Turn on **Variable row heights** in the header to see each row fit its tallest item. Turn it off to restore the default height.
 - Tap **Edit**, then select cells and tap **Delete**.
 - In edit mode, touch and hold a cell to drag it to another position.
 
@@ -79,6 +80,27 @@ The unit-test target includes a Swift 6 client that checks these imports and imp
 During scrolling, the grid skips cell reconciliation while the visible range and layout state are unchanged. Reloads, edits, and geometry changes invalidate this shortcut; the scroll container still updates normally. The reuse pool removes cells from its end, and reuse order is unspecified. Public geometry methods remain overridable.
 
 When a reliable previous range overlaps the new viewport, incoming-cell lookup skips the unchanged overlap. Recycling still checks the visible cell dictionary, and invalidated layout or active updates use the full lookup path. Cell preparation rebuilds candidates once per successful preparation tick and stops immediately after the last candidate.
+
+## Variable row heights
+
+Implement the optional `TOGridViewDelegate` method below to give all cells in a row the same custom height. The grid passes the actual range of items in that row, including a partial last row. Column widths and horizontal spacing stay the same.
+
+```objc
+// Each cover ratio is its height divided by its width.
+- (CGFloat)gridView:(TOGridView *)gridView heightForRowWithCellRange:(NSRange)range
+{
+    CGFloat tallest = 0;
+    for (NSUInteger i = range.location; i < NSMaxRange(range); i++) {
+        CGFloat height = gridView.cellSize.width * self.coverRatios[i].doubleValue;
+        tallest = MAX(tallest, height);
+    }
+    return ceil(tallest) + 40; // Allow for the title and padding.
+}
+```
+
+In Swift the delegate method is `gridView(_:heightForRowWithCellRange:)`. Keep providing the default size through `sizeOfCellsForGridView:`. A nonpositive or nonfinite result uses the default cell height. If you use `heightOfRowsInGridView:` for extra spacing, the grid keeps that spacing and the existing vertical offset. Use `sizeOfCellAtIndex:` for a particular cell's resolved size.
+
+The grid measures rows synchronously and caches their positions. Use dimensions from your model so layout can measure offscreen rows without creating cells or loading images. Call `reloadCellAtIndex:` when an item's dimensions change. Resizing, inserting, deleting and reordering can regroup items. During a drag, heights stay fixed until the delegate updates its model in `gridView:didMoveCellAtIndex:toIndex:`.
 
 ## Cell reuse and data prefetching
 

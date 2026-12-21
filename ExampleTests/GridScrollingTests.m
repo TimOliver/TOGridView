@@ -246,9 +246,30 @@
 - (BOOL)isDecelerating { return YES; }
 @end
 
+@interface GridVariableRowDelegate : NSObject <TOGridViewDelegate>
+@property (nonatomic, strong) NSMutableArray<NSNumber *> *items;
+@end
+@implementation GridVariableRowDelegate
+- (NSUInteger)numberOfCellsPerRowForGridView:(TOGridView *)gridView { return 3; }
+- (CGSize)sizeOfCellsForGridView:(TOGridView *)gridView { return CGSizeMake(100, 80); }
+- (CGFloat)gridView:(TOGridView *)gridView heightForRowWithCellRange:(NSRange)range
+{
+    // Items 0 and 2 are tall covers. Splitting them across rows makes both rows tall.
+    NSArray *row = [self.items subarrayWithRange:range];
+    return [row containsObject:@0] || [row containsObject:@2] ? 120 : 70;
+}
+- (void)gridView:(TOGridView *)gridView didMoveCellAtIndex:(NSInteger)fromIndex toIndex:(NSInteger)toIndex
+{
+    NSNumber *item = self.items[fromIndex];
+    [self.items removeObjectAtIndex:fromIndex];
+    [self.items insertObject:item atIndex:toIndex];
+}
+@end
+
 @interface GridUpdateRegressionTests : XCTestCase <TOGridViewDataSource, TOGridViewDelegate>
 @property (nonatomic, strong) UIWindow *window;
 @property (nonatomic, strong) TOGridView *grid;
+@property (nonatomic, strong) GridVariableRowDelegate *variableRowDelegate;
 @property (nonatomic, strong) NSMutableArray<NSNumber *> *items;
 @property (nonatomic, strong) NSMutableArray<NSNumber *> *displayed;
 @property (nonatomic, strong) NSMutableArray<NSNumber *> *ended;
@@ -385,6 +406,53 @@
 - (void)endTouch:(GridFakeTouch *)touch
 {
     [self.grid touchesEnded:[NSSet setWithObject:touch] withEvent:nil];
+}
+
+#pragma mark - Variable row heights
+
+- (void)useVariableRowHeights
+{
+    [self.items removeObjectsInRange:NSMakeRange(12, self.items.count - 12)];
+    self.variableRowDelegate = [GridVariableRowDelegate new];
+    self.variableRowDelegate.items = self.items;
+    self.grid.delegate = self.variableRowDelegate;
+    [self.grid reloadGrid];
+}
+- (void)testAnimatedInsertionAndDeletionRegroupVariableHeightRows
+{
+    [self useVariableRowHeights];
+    [self.items insertObject:@99 atIndex:0];
+    XCTestExpectation *done = [self expectationWithDescription:@"inserted"];
+    [self.grid insertCellAtIndex:0 animated:YES completionHandler:^{ [done fulfill]; }];
+    [self waitForExpectations:@[done] timeout:5];
+    XCTAssertEqual(self.grid.contentSize.height, 2 * 120 + 3 * 70);
+    XCTAssertEqual(CGRectGetMinY([self.grid cellForIndex:6].frame), 240);
+    XCTAssertEqual(self.grid.visibleCellRange.length, 9);
+    [self assertVisibleContent];
+
+    [self deleteItemsAtIndices:@[@0] animated:YES];
+    XCTAssertEqual(self.grid.contentSize.height, 120 + 3 * 70);
+    XCTAssertEqual(CGRectGetMinY([self.grid cellForIndex:6].frame), 190);
+    XCTAssertEqual(self.grid.visibleCellRange.length, 12);
+    [self assertVisibleContent];
+}
+- (void)testDragKeepsRowHeightsStableUntilTheModelMoves
+{
+    [self useVariableRowHeights];
+    [self beginSelecting];
+    GridFakeTouch *touch = [self beginDraggingCellAtIndex:0];
+    [self moveTouch:touch toIndex:5];
+    XCTAssertEqualObjects([self.grid cellForIndex:5], touch.touchedView);
+    XCTAssertEqual(CGRectGetHeight([self.grid rectOfCellAtIndex:5]), 70);
+    XCTAssertEqual(CGRectGetMinY([self.grid cellForIndex:6].frame), 190);
+
+    [self endTouch:touch];
+    XCTAssertEqualObjects(self.items[5], @0);
+    XCTAssertEqual(CGRectGetHeight([self.grid cellForIndex:5].frame), 120);
+    XCTAssertEqual(CGRectGetMinY([self.grid cellForIndex:6].frame), 240);
+    XCTAssertEqual(self.grid.contentSize.height, 2 * 120 + 2 * 70);
+    XCTAssertEqual(self.grid.visibleCellRange.length, 9);
+    [self assertVisibleContent];
 }
 
 #pragma mark - Deletion

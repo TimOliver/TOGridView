@@ -7,6 +7,7 @@
 @property (nonatomic, strong) TOGridView *gridView;
 @property (nonatomic, strong) NSMutableArray<NSNumber *> *numbers;
 @property (nonatomic, strong) UILabel *countLabel;
+@property (nonatomic, strong) UISwitch *variableHeightSwitch;
 @property (nonatomic, strong) UIBarButtonItem *addButton;
 @property (nonatomic, strong) UIBarButtonItem *deleteButton;
 @property (nonatomic) NSUInteger nextNumber;
@@ -35,6 +36,10 @@
     for (NSUInteger i = 0; i < itemCount; i++)
         [self.numbers addObject:@(i)];
     self.nextNumber = self.numbers.count;
+
+    self.variableHeightSwitch = [UISwitch new];
+    self.variableHeightSwitch.accessibilityIdentifier = @"variable-row-heights";
+    [self.variableHeightSwitch addTarget:self action:@selector(variableHeightChanged:) forControlEvents:UIControlEventValueChanged];
 
     self.gridView = [[TOGridView alloc] initWithFrame:self.view.bounds withCellClass:TOGridViewTestCell.class];
     self.gridView.backgroundColor = UIColor.systemBackgroundColor;
@@ -76,8 +81,20 @@
     instructions.textColor = UIColor.secondaryLabelColor;
     instructions.numberOfLines = 0;
 
-    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[self.countLabel, instructions]];
+    UILabel *heightLabel = [UILabel new];
+    heightLabel.text = @"Variable row heights";
+    heightLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody compatibleWithTraitCollection:self.traitCollection];
+    heightLabel.adjustsFontForContentSizeCategory = YES;
+    heightLabel.numberOfLines = 0;
+    heightLabel.isAccessibilityElement = NO;
+    self.variableHeightSwitch.accessibilityLabel = heightLabel.text;
+    UIStackView *heightControl = [[UIStackView alloc] initWithArrangedSubviews:@[heightLabel, self.variableHeightSwitch]];
+    heightControl.alignment = UIStackViewAlignmentCenter;
+    heightControl.spacing = 12;
+
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[self.countLabel, instructions, heightControl]];
     stack.axis = UILayoutConstraintAxisVertical;
+    stack.alignment = UIStackViewAlignmentLeading;
     stack.spacing = 8;
     stack.translatesAutoresizingMaskIntoConstraints = NO;
     [header addSubview:stack];
@@ -125,6 +142,11 @@
 
 #pragma mark - Grid layout
 
+- (void)variableHeightChanged:(UISwitch *)sender
+{
+    [self.gridView reloadGrid];
+}
+
 - (UIEdgeInsets)boundaryInsetsForGridView:(TOGridView *)gridView
 {
     return UIEdgeInsetsZero;
@@ -142,6 +164,23 @@
     CGFloat width = floor(CGRectGetWidth(gridView.bounds) * scale / [self numberOfCellsPerRowForGridView:gridView]) / scale;
     CGFloat height = ceil(MAX(72, [UIFont preferredFontForTextStyle:UIFontTextStyleHeadline compatibleWithTraitCollection:self.traitCollection].lineHeight + 40));
     return CGSizeMake(width, height);
+}
+
+- (CGFloat)gridView:(TOGridView *)gridView heightForRowWithCellRange:(NSRange)range
+{
+    CGFloat baseHeight = gridView.cellSize.height;
+    if (!self.variableHeightSwitch.on)
+        return baseHeight;
+
+    // Each item keeps its preferred height as it moves. The tallest sets the row height.
+    static const CGFloat adjustments[] = { 48, -20, 0, -20, -20, 16, -20, -20 };
+    CGFloat height = 0;
+    for (NSUInteger index = range.location; index < NSMaxRange(range); index++) {
+        NSUInteger item = self.numbers[index].unsignedIntegerValue;
+        CGFloat adjustment = adjustments[item % (sizeof(adjustments) / sizeof(adjustments[0]))];
+        height = MAX(height, baseHeight + adjustment);
+    }
+    return height;
 }
 
 #pragma mark - Grid content and interactions
@@ -213,6 +252,7 @@
 {
     self.countLabel.text = [NSString stringWithFormat:@"%lu cells", (unsigned long)self.numbers.count];
     self.addButton.enabled = !self.updatingCells;
+    self.variableHeightSwitch.enabled = !self.updatingCells;
     self.deleteButton.enabled = !self.updatingCells && self.gridView.indicesOfSelectedCells.count > 0;
     self.editButtonItem.enabled = !self.updatingCells;
     [self.view setNeedsLayout];

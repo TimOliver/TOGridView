@@ -7,6 +7,34 @@
 
 @implementation ExampleLayoutTests
 
+- (void)testHeaderSwitchTogglesVariableRowHeights
+{
+    TOGridViewViewController *controller = [TOGridViewViewController new];
+    controller.view.frame = CGRectMake(0, 0, 768, 900);
+    [controller.view layoutIfNeeded];
+    TOGridView *grid = [controller valueForKey:@"gridView"];
+    UISwitch *toggle = [controller valueForKey:@"variableHeightSwitch"];
+    UIView *header = grid.headerView;
+    XCTAssertTrue(header && [toggle isDescendantOfView:header]);
+    XCTAssertFalse(toggle.on);
+    NSInteger columns = grid.numberOfCellsPerRow;
+    CGFloat fixedHeight = grid.cellSize.height;
+    XCTAssertEqual([grid cellForIndex:0].bounds.size.height, fixedHeight);
+    XCTAssertEqual([grid cellForIndex:columns].bounds.size.height, fixedHeight);
+
+    toggle.on = YES;
+    [toggle sendActionsForControlEvents:UIControlEventValueChanged];
+    XCTAssertEqual(grid.numberOfCellsPerRow, columns);
+    CGFloat firstHeight = [grid cellForIndex:0].bounds.size.height;
+    XCTAssertEqual([grid cellForIndex:columns - 1].bounds.size.height, firstHeight);
+    XCTAssertNotEqual([grid cellForIndex:columns].bounds.size.height, firstHeight);
+
+    toggle.on = NO;
+    [toggle sendActionsForControlEvents:UIControlEventValueChanged];
+    XCTAssertEqual([grid cellForIndex:0].bounds.size.height, fixedHeight);
+    XCTAssertEqual([grid cellForIndex:columns].bounds.size.height, fixedHeight);
+}
+
 - (void)testGridFitsPhoneAndResizableIPadWidths
 {
     TOGridViewViewController *controller = [TOGridViewViewController new];

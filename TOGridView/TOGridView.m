@@ -194,7 +194,7 @@ static const NSTimeInterval TOGridViewScrollAnimationDuration = 0.5;
     origin.y    =   self.offsetFromHeader;                   /* The height of the header view */
     origin.y    +=  self.offsetOfCellsInRow;                 /* Relative offset of the cell in each row */
     origin.y    +=  self.cellPaddingInsets.top;            /* The inset padding arond the cells in the scrollview */
-    origin.y    += (self.rowHeight * floor(cellIndex/self.numberOfCellsPerRow));
+    origin.y    += [self offsetForRow:cellIndex / self.numberOfCellsPerRow];
     
     origin.x    =  self.cellPaddingInsets.left;
     origin.x    += ((cellIndex % self.numberOfCellsPerRow) * (self.cellSize.width+self.widthBetweenCells));
@@ -205,6 +205,11 @@ static const NSTimeInterval TOGridViewScrollAnimationDuration = 0.5;
 - (CGSize)sizeOfCellAtIndex:(NSInteger)cellIndex
 {
     CGSize cellSize = self.cellSize;
+    if (_rowOffsets && cellIndex >= 0 && cellIndex < self.numberOfCells) {
+        NSInteger row = cellIndex / self.numberOfCellsPerRow;
+        const CGFloat *offsets = _rowOffsets.bytes;
+        cellSize.height = offsets[row + 1] - offsets[row] - _rowSpacing;
+    }
     
     //if there's supposed to be NO padding between the edge of the view and the cell,
     //and this cell is short by uneven necessity of the number of cells per row
@@ -479,6 +484,7 @@ static const NSTimeInterval TOGridViewScrollAnimationDuration = 0.5;
     _gridViewFlags.delegateNumberOfCellsPerRow   = [delegate respondsToSelector:@selector(numberOfCellsPerRowForGridView:)];
     _gridViewFlags.delegateSizeOfCells           = [delegate respondsToSelector:@selector(sizeOfCellsForGridView:)];
     _gridViewFlags.delegateHeightOfRows          = [delegate respondsToSelector:@selector(heightOfRowsInGridView:)];
+    _gridViewFlags.delegateHeightForRow          = [delegate respondsToSelector:@selector(gridView:heightForRowWithCellRange:)];
     _gridViewFlags.delegateDidLongTapCell        = [delegate respondsToSelector:@selector(gridView:didLongTapCellAtIndex:)];
     _gridViewFlags.delegateDidTapCell            = [delegate respondsToSelector:@selector(gridView:didTapCellAtIndex:)];
     _gridViewFlags.delegateDidMoveCell           = [delegate respondsToSelector:@selector(gridView:didMoveCellAtIndex:toIndex:)];
@@ -605,8 +611,10 @@ static const NSTimeInterval TOGridViewScrollAnimationDuration = 0.5;
     /* If we ARE animating (eg, orientation change), this will be handled in layoutSubviews. */
     if (self.boundsChangeAnimation == nil)
     {
+        TOGridViewRowAnchor anchor = _gridViewFlags.delegateHeightForRow ? [self rowAnchorForBounds:previousBounds] : (TOGridViewRowAnchor){NSNotFound, 0};
         [self invalidateVisibleCells];
         [self resetCellMetrics];
+        [self restoreRowAnchor:anchor];
     }
     else {
         _gridViewBeforeRotationState.bounds = previousBounds;

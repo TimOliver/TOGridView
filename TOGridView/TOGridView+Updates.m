@@ -92,7 +92,9 @@ void TOGridViewAnimateReordering(NSTimeInterval delay, void (^animations)(void),
     [self cancelDraggingCellForUpdate];
     self.pauseCellLayout = YES;
     self.pauseCrossfadeAnimation = YES;
+    NSData *oldOffsets = _rowOffsets;
     self.numberOfCells = newNumberOfCells;
+    [self rebuildRowOffsetsForRows:nil];
 
     NSInteger (^newIndexForOldIndex)(NSInteger) = ^NSInteger(NSInteger index) {
         __block NSInteger newIndex = index;
@@ -133,7 +135,16 @@ void TOGridViewAnimateReordering(NSTimeInterval delay, void (^animations)(void),
                 [newCells addObject:cell];
             } else {
                 NSUInteger precedingInsertions = [insertedIndices countOfIndexesInRange:NSMakeRange(0, index)];
-                cell.frame = [self rectOfCellAtIndex:index - precedingInsertions];
+                NSInteger oldIndex = index - precedingInsertions;
+                CGRect start = [self rectOfCellAtIndex:oldIndex];
+                // This survivor was offscreen. Its old row may have had a different height.
+                if (oldOffsets) {
+                    NSInteger row = oldIndex / self.numberOfCellsPerRow;
+                    const CGFloat *offsets = oldOffsets.bytes;
+                    start.origin.y += offsets[row] - [self offsetForRow:row];
+                    start.size.height = offsets[row + 1] - offsets[row] - _rowSpacing;
+                }
+                cell.frame = start;
             }
         }
     }
@@ -362,6 +373,7 @@ void TOGridViewAnimateReordering(NSTimeInterval delay, void (^animations)(void),
     // Apply the model change immediately. Only the views animate afterwards, so a reload,
     // resize or later edit always sees consistent indices, even mid-animation.
     self.numberOfCells = newNumberOfCells;
+    [self rebuildRowOffsetsForRows:nil];
 
     // Remap the whole selection once, including offscreen cells, so adjacent indices cannot collide.
     if (self.selectedCells) {
@@ -552,18 +564,14 @@ void TOGridViewAnimateReordering(NSTimeInterval delay, void (^animations)(void),
         NSInteger index = key.integerValue;
         TOGridViewCell *cell = self.visibleCells[key];
         
-        //change the size of the cell as necessary
-        CGRect frame = cell.frame;
-        frame.size = [self sizeOfCellAtIndex:index];
-        cell.frame = frame;
-        
         // Keep each moving cell's appearance in step with the remapped selection.
         BOOL selected = [self isCellSelectedAtIndex:index];
         if (cell.selected != selected)
             [cell setSelected:selected animated:NO];
         
         //change the origin
-        CGPoint newOrigin = [self originOfCellAtIndex:index];
+        CGRect targetFrame = [self rectOfCellAtIndex:index];
+        CGPoint newOrigin = targetFrame.origin;
         if ((NSInteger)cell.frame.origin.y != (NSInteger)newOrigin.y)
             [self.cellContainerView bringSubviewToFront:cell];
         
@@ -573,8 +581,7 @@ void TOGridViewAnimateReordering(NSTimeInterval delay, void (^animations)(void),
             i++;
         
         TOGridViewAnimateReordering(i * TOGridViewReorderStaggerDelay, ^{
-            CGRect frame = cell.frame;
-            frame.origin = newOrigin;
+            CGRect frame = targetFrame;
             
             //cap how far it can move up so it doesn't just shoot off so quickly that it becomes invisible
             if (CGRectGetMaxY(cell.frame) - (newOrigin.y+CGRectGetHeight(self.bounds)) > CGRectGetHeight(self.bounds))
@@ -606,6 +613,25 @@ void TOGridViewAnimateReordering(NSTimeInterval delay, void (^animations)(void),
     [self invalidatePrefetching];
     [self finishInsertion];
     [self finishDeletion];
+
+    if (_gridViewFlags.delegateHeightForRow) {
+        // An offscreen item can change the height of its entire row. Reconfigure
+        // requested cells through normal layout once all new frames are known.
+        NSMutableIndexSet *rows = [NSMutableIndexSet indexSet];
+        for (NSNumber *index in indices) {
+            if (index.unsignedIntegerValue >= (NSUInteger)self.numberOfCells)
+                continue;
+            [rows addIndex:index.unsignedIntegerValue / self.numberOfCellsPerRow];
+            TOGridViewCell *cell = self.visibleCells[index];
+            if (cell) {
+                [cell removeFromSuperview];
+                [self.visibleCells removeObjectForKey:index];
+                [self.recycledCells addObject:cell];
+            }
+        }
+        [self refreshHeightsForRows:rows animated:NO];
+        return YES;
+    }
     
     for (NSNumber *index in indices)
     {

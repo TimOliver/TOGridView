@@ -17,6 +17,9 @@ private final class SwiftGridProvider: NSObject, TOGridViewDataSource, TOGridVie
     }
     func sizeOfCells(for gridView: TOGridView) -> CGSize { CGSize(width: 160, height: 80) }
     func numberOfCellsPerRow(for gridView: TOGridView) -> UInt { 2 }
+    func gridView(_ gridView: TOGridView, heightForRowWithCellRange range: NSRange) -> CGFloat {
+        range.location == 0 ? 60 : 80
+    }
     func gridView(_ gridView: TOGridView, prefetchCellsAt indices: [NSNumber]) { requested += indices }
     func gridView(_ gridView: TOGridView, cancelPrefetchingForCellsAt indices: [NSNumber]) { cancelled += indices }
 }
@@ -48,6 +51,7 @@ final class SwiftAPICompatibilityTests: XCTestCase {
         let missing: TOGridViewCell? = grid.cell(for: 100)
         let decoration: UIView? = grid.dequeueReusableDecorationView()
         XCTAssertFalse(cells.isEmpty)
+        XCTAssertEqual(grid.cell(for: 0)?.frame.height, 60)
         XCTAssertTrue(selected.isEmpty)
         XCTAssertNil(missing)
         XCTAssertNil(decoration)

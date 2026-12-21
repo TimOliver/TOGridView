@@ -88,6 +88,14 @@ NS_SWIFT_UI_ACTOR
 - (NSUInteger)heightOfRowsInGridView:(TOGridView *)gridView;
 - (NSUInteger)verticalOffsetOfCellsInRowsInGridView:(TOGridView *)gridView;
 
+/* Return the shared cell height for this row. The range contains only actual items,
+   including in a partial last row. A nonpositive or nonfinite height uses cellSize.height.
+   Extra spacing from heightOfRowsInGridView: and the vertical offset are preserved.
+   Heights are measured synchronously, including offscreen rows, and cached until
+   layout or data changes. Use model data here and reload items whose heights change. */
+- (CGFloat)gridView:(TOGridView *)gridView heightForRowWithCellRange:(NSRange)range
+    NS_SWIFT_NAME(gridView(_:heightForRowWithCellRange:));
+
 // Per cell addition/removal notifications
 - (void)gridView:(TOGridView *)gridView willDisplayCell:(TOGridViewCell *)cell atIndex:(NSInteger)index;
 - (void)gridView:(TOGridView *)gridView didEndDisplayingCell:(TOGridViewCell *)cell atIndex:(NSInteger)index;
@@ -130,7 +138,7 @@ NS_SWIFT_UI_ACTOR
 @property (nonatomic, assign)    BOOL        nonRetinaRenderContexts API_DEPRECATED("This property has no effect; UIKit manages snapshot resolution.", ios(5.0, 15.0));      /* Compatibility property; UIKit snapshots now manage their own resolution. */
 @property (nonatomic, assign)    NSInteger   dragScrollBoundaryDistance;   /* The distance, in points, from the top of the view downwards that will trigger auto-scrolling when dragging a cell (Same for the bottom). Default is 80 points. */
 @property (nonatomic, assign)    CGFloat     dragScrollMaxVelocity;        /* The maximum velocity the view will scroll at when dragging (Ramped up from 0 the closer the finger is to the view boundary). Default is 20 points. */
-@property (nonatomic, readonly)  CGSize      cellSize;                     /* The unmodified sizes of each cell. */
+@property (nonatomic, readonly)  CGSize      cellSize;                     /* Default size. Use sizeOfCellAtIndex: for the resolved size. */
 @property (nonatomic, copy, readonly) NSArray<TOGridViewCell *> *visibleCellViews;            /* An array of all visible cells inside the grid view */
 @property (nonatomic, readonly)  NSInteger   numberOfCells;                /* Number of cells in the grid view */
 @property (nonatomic, readonly)  NSInteger   numberOfCellsPerRow;          /* Number of cells on each row at present */

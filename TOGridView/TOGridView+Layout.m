@@ -27,6 +27,7 @@
 - (void)resetCellMetrics
 {
     _cellLayoutGeneration++;
+    _rowOffsets = nil;
     [self invalidateCellPreparation];
     [self schedulePrefetchUpdate];
     // Hold weak collaborators for this calculation. Missing optional metrics reset
@@ -46,6 +47,8 @@
                                                - (_cellSize.width * self.numberOfCellsPerRow)) //minus the combined width of all cells
                                               / (self.numberOfCellsPerRow-1)) : 0; //no gaps in a single-column layout
     self.widthBetweenCells = MAX(self.widthBetweenCells, 0);
+    _rowSpacing = MAX(0, self.rowHeight - self.cellSize.height);
+    [self rebuildRowOffsetsForRows:nil];
     
     /* Set up the scrollview and the subsequent contentView */
     self.contentSize = [self contentSizeOfScrollView];
@@ -53,6 +56,129 @@
     /* Reposition the footer view if need be */
     if (self.footerView)
         self.footerView.frame = [self footerViewFrame];
+}
+
+// A nil set measures all rows when the number or grouping of cells changes.
+// For reloads and moves, carry forward the heights of unaffected rows.
+- (void)rebuildRowOffsetsForRows:(NSIndexSet *)rows
+{
+    if (!rows)
+        _rowOffsets = nil; // Geometry queries during measurement must not see a different grouping.
+    if (!_gridViewFlags.delegateHeightForRow)
+        return;
+
+    id<TOGridViewDelegate> delegate = self.delegate;
+    if (!delegate || self.numberOfCells <= 0 || self.rowHeight <= 0) {
+        _rowOffsets = nil;
+        return;
+    }
+
+    NSUInteger generation = _cellLayoutGeneration;
+    NSUInteger count = self.numberOfCells;
+    NSUInteger columns = self.numberOfCellsPerRow;
+    NSUInteger rowCount = (count - 1) / columns + 1;
+    NSMutableData *data = [NSMutableData dataWithLength:(rowCount + 1) * sizeof(CGFloat)];
+    CGFloat *offsets = data.mutableBytes;
+    const CGFloat *previous = _rowOffsets.bytes;
+    CGFloat defaultHeight = self.cellSize.height;
+    BOOL usesDefaultHeight = defaultHeight + _rowSpacing == self.rowHeight;
+    for (NSUInteger row = 0; row < rowCount; row++) {
+        CGFloat height = defaultHeight;
+        if (!rows || [rows containsIndex:row]) {
+            NSUInteger first = row * columns;
+            NSRange range = NSMakeRange(first, MIN(columns, count - first));
+            CGFloat measured = [delegate gridView:self heightForRowWithCellRange:range];
+            if (generation != _cellLayoutGeneration)
+                return; // The delegate reloaded the grid.
+            if (isfinite(measured) && measured > 0)
+                height = measured;
+        } else if (previous) {
+            height = previous[row + 1] - previous[row] - _rowSpacing;
+        }
+        offsets[row + 1] = offsets[row] + height + _rowSpacing;
+        if (height != defaultHeight)
+            usesDefaultHeight = NO;
+    }
+    _rowOffsets = usesDefaultHeight ? nil : data;
+}
+
+- (CGFloat)offsetForRow:(NSInteger)row
+{
+    if (!_rowOffsets || row < 0)
+        return row * self.rowHeight;
+
+    const CGFloat *offsets = _rowOffsets.bytes;
+    NSInteger count = _rowOffsets.length / sizeof(CGFloat) - 1;
+    // Deletion animations can request starting positions beyond the last row.
+    return row <= count ? offsets[row] : offsets[count] + (row - count) * self.rowHeight;
+}
+
+// Find the last row start at or before y. The final sentinel puts points below
+// the grid one row past the end, just like the fixed-height calculation.
+- (NSInteger)rowAtOffset:(CGFloat)y
+{
+    if (!_rowOffsets)
+        return floor(y / self.rowHeight);
+
+    const CGFloat *offsets = _rowOffsets.bytes;
+    NSInteger low = 0, high = _rowOffsets.length / sizeof(CGFloat);
+    while (low < high) {
+        NSInteger mid = low + (high - low) / 2;
+        if (offsets[mid] <= y)
+            low = mid + 1;
+        else
+            high = mid;
+    }
+    return low - 1;
+}
+
+- (TOGridViewRowAnchor)rowAnchorForBounds:(CGRect)bounds
+{
+    CGFloat y = CGRectGetMinY(bounds) + self.adjustedContentInset.top - self.offsetFromHeader - self.cellPaddingInsets.top;
+    if (y < 0 || self.rowHeight <= 0 || self.numberOfCells <= 0)
+        return (TOGridViewRowAnchor){NSNotFound, 0};
+    NSInteger row = [self rowAtOffset:y];
+    return (TOGridViewRowAnchor){row * self.numberOfCellsPerRow, y - [self offsetForRow:row]};
+}
+
+- (void)restoreRowAnchor:(TOGridViewRowAnchor)anchor
+{
+    if (anchor.cellIndex >= self.numberOfCells)
+        return;
+    NSInteger row = anchor.cellIndex / self.numberOfCellsPerRow;
+    CGFloat start = [self offsetForRow:row];
+    // If the old offset would skip the shortened row, show it from the top.
+    if (start + anchor.offset >= [self offsetForRow:row + 1])
+        anchor.offset = 0;
+    UIEdgeInsets insets = self.adjustedContentInset;
+    CGFloat y = self.offsetFromHeader + self.cellPaddingInsets.top + start + anchor.offset - insets.top;
+    CGFloat bottom = self.contentSize.height + insets.bottom - CGRectGetHeight(self.bounds);
+    self.contentOffset = CGPointMake(self.contentOffset.x, MAX(-insets.top, MIN(y, bottom)));
+}
+
+- (void)refreshHeightsForRows:(NSIndexSet *)rows animated:(BOOL)animated
+{
+    if (rows.count == 0)
+        return;
+
+    TOGridViewRowAnchor anchor = [self rowAnchorForBounds:self.bounds];
+    [self rebuildRowOffsetsForRows:rows];
+    _cellLayoutGeneration++;
+    self.contentSize = [self contentSizeOfScrollView];
+    [self restoreRowAnchor:anchor];
+
+    void (^reposition)(void) = ^{
+        [self enumerateCellDictionary:self.visibleCells withBlock:^(NSInteger index, TOGridViewCell *cell) {
+            cell.frame = [self rectOfCellAtIndex:index];
+        }];
+        if (self.footerView)
+            self.footerView.frame = [self footerViewFrame];
+    };
+    if (animated)
+        TOGridViewAnimateReordering(0, reposition, nil);
+    else
+        reposition();
+    [self layoutCells];
 }
 
 /* Works out the height, of purely just the grid view's content. */
@@ -65,7 +191,7 @@
     height += (self.footerView.frame.size.height);
     
     if (self.numberOfCells)
-        height += (NSInteger)(ceil((CGFloat)self.numberOfCells / (CGFloat)self.numberOfCellsPerRow) * self.rowHeight);
+        height += [self offsetForRow:(self.numberOfCells - 1) / self.numberOfCellsPerRow + 1];
     
     return height;
 }
@@ -131,8 +257,8 @@
         return -1;
     
     //work out which row we're on
-    NSInteger   rowOrigin    = self.offsetFromHeader + self.cellPaddingInsets.top;
-    NSInteger   rowIndex     = floor((point.y-rowOrigin) / self.rowHeight) * self.numberOfCellsPerRow;
+    CGFloat     rowOrigin    = self.offsetFromHeader + self.cellPaddingInsets.top;
+    NSInteger   rowIndex     = [self rowAtOffset:point.y - rowOrigin] * self.numberOfCellsPerRow;
     
     //work out which number on the row we are: columns start after the left padding and repeat
     //every cell width plus gap, with boundaries in the middle of each gap
@@ -165,38 +291,16 @@
     if (self.numberOfCells == 0 || self.rowHeight <= 0)
         return (NSRange){0,0};
     
-    NSRange visibleCellRange;
-    
-    //The official origin of the first row, accounting for the header size and outer padding
-    NSInteger   rowOrigin           = self.offsetFromHeader + self.cellPaddingInsets.top;
-    CGFloat     contentOffsetY      = bounds.origin.y; //bounds.origin on a scrollview contains the best up-to-date contentOffset
-    CGFloat     contentHeight       = bounds.size.height;
-    NSInteger   numberOfRows        = floor(self.numberOfCells / self.numberOfCellsPerRow);
-    
-    NSInteger   firstVisibleRow     = floor((contentOffsetY-rowOrigin) / self.rowHeight);
-    NSInteger   lastVisibleRow      = floor(((contentOffsetY-rowOrigin)+contentHeight) / self.rowHeight);
-    
-    //if the header is in view, scale the size up a bit so we include the cells that would have otherwise been
-    //there, had the header view NOT been there
-    if (self.headerView && contentOffsetY < CGRectGetHeight(self.headerView.frame))
-        contentHeight += CGRectGetHeight(self.headerView.frame);
-    
-    //make sure there are actually some visible rows
-    if (lastVisibleRow >= 0 && firstVisibleRow <= numberOfRows)
-    {
-        visibleCellRange.location  = MAX(0,firstVisibleRow) * self.numberOfCellsPerRow;
-        visibleCellRange.length    = (((lastVisibleRow - MAX(0,firstVisibleRow))+1) * self.numberOfCellsPerRow);
-        
-        if (visibleCellRange.location + visibleCellRange.length >= self.numberOfCells)
-            visibleCellRange.length = self.numberOfCells - visibleCellRange.location;
-    }
-    else
-    {
-        visibleCellRange.location = -1;
-        visibleCellRange.length = 0;
-    }
-    
-    return visibleCellRange;
+    CGFloat origin = self.offsetFromHeader + self.cellPaddingInsets.top;
+    NSInteger first = [self rowAtOffset:CGRectGetMinY(bounds) - origin];
+    NSInteger last = [self rowAtOffset:CGRectGetMaxY(bounds) - origin];
+    NSInteger columns = self.numberOfCellsPerRow;
+    if (last < 0 || first > self.numberOfCells / columns)
+        return NSMakeRange(NSUIntegerMax, 0);
+
+    NSInteger start = MAX(0, first) * columns;
+    NSInteger end = MIN(self.numberOfCells, (last + 1) * columns);
+    return NSMakeRange(start, end - start);
 }
 
 /* layoutCells handles all of the recycling/dequeing of cells as the scrollview is scrolling */
@@ -446,8 +550,7 @@
         CGRect beforeRect = _gridViewBeforeRotationState.bounds;
         
         //Save the current visible cells before we apply the rotation so we can re-align it afterwards
-        NSRange visibleCells = [self rangeOfVisibleCellsInBounds:beforeRect];
-        CGFloat yOffsetFromTopOfRow = (beforeRect.origin.y + self.contentInset.top) - (self.offsetFromHeader + self.cellPaddingInsets.top + (floor(visibleCells.location/self.numberOfCellsPerRow) * self.rowHeight));
+        TOGridViewRowAnchor anchor = [self rowAnchorForBounds:beforeRect];
         
         //Save a copy of the current number of cells per row so we can compare below
         NSInteger numberOfCellsPerRow = self.numberOfCellsPerRow;
@@ -470,7 +573,7 @@
         }
         
         BOOL boundsHeightIncreased = (NSInteger)CGRectGetHeight(beforeRect) - (NSInteger)CGRectGetHeight(self.bounds) < 0;
-        pauseCellLayout = (!self.crossfadeCellsOnRotation && self.numberOfCellsPerRow == numberOfCellsPerRow && boundsHeightIncreased == NO);
+        pauseCellLayout = (!_gridViewFlags.delegateHeightForRow && !self.crossfadeCellsOnRotation && self.numberOfCellsPerRow == numberOfCellsPerRow && boundsHeightIncreased == NO);
         
         //if we're not crossfading, force all of the visible cells to re-align
         if (self.crossfadeCellsOnRotation == NO || self.pauseCellLayout) {
@@ -486,12 +589,7 @@
             self.contentOffset = CGPointMake(0, self.bounds.origin.y);
         
         //If the header view is completely hidden (ie, only cells), re-orient the scroll view so the same cells are onscreen in the new orientation
-        if ((self.contentOffset.y+self.contentInset.top) - self.offsetFromHeader > 0.0f && yOffsetFromTopOfRow >= 0.0f && visibleCells.location >= self.numberOfCellsPerRow)
-        {
-            CGFloat y = self.offsetFromHeader + self.cellPaddingInsets.top + (self.rowHeight * floor(visibleCells.location/self.numberOfCellsPerRow)) + yOffsetFromTopOfRow;
-            y = MIN(BOTTOM_OFFSET, y);
-            self.contentOffset = CGPointMake(0,y);
-        }
+        [self restoreRowAnchor:anchor];
         
         //remove any animations that animate scrolling
         for (NSString *key in self.layer.animationKeys) {

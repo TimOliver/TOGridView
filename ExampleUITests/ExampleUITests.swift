@@ -139,5 +139,14 @@ final class ExampleUITests: XCTestCase {
         waitForExpectations(timeout: 10)
         waitForCount(256)
         attachScreenshot("reordered")
+
+        // The cell container comes to the front during a drag. Header controls
+        // must still be reachable after the drop.
+        app.buttons["Done"].tap()
+        let toggle = app.switches["variable-row-heights"]
+        XCTAssertTrue(toggle.isHittable)
+        toggle.tap()
+        XCTAssertEqual(toggle.value as? String, "1")
+        attachScreenshot("variable-rows")
     }
 }

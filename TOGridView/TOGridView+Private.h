@@ -50,6 +50,10 @@ FOUNDATION_EXPORT void TOGridViewAnimateReordering(NSTimeInterval delay, void (^
 @interface TOGridView () <CAAnimationDelegate> {
     // Explicit storage makes these synthesized properties accessible across source files.
     CGSize _cellSize;
+    // Row starts relative to the first row, followed by the end of the last row.
+    // Nil keeps the constant-height layout on its arithmetic path.
+    NSData *_rowOffsets;
+    CGFloat _rowSpacing;
     __weak id<TOGridViewDataSource> _dataSource;
     __weak id<TOGridViewDataSourcePrefetching> _prefetchDataSource;
     
@@ -68,6 +72,7 @@ FOUNDATION_EXPORT void TOGridViewAnimateReordering(NSTimeInterval delay, void (^
         unsigned int delegateBoundaryInsets;
         unsigned int delegateDecorationView;
         unsigned int delegateHeightOfRows;
+        unsigned int delegateHeightForRow;
         unsigned int delegateDidTapCell;
         unsigned int delegateDidLongTapCell;
         unsigned int delegateDidMoveCell;
@@ -190,8 +195,18 @@ FOUNDATION_EXPORT void TOGridViewAnimateReordering(NSTimeInterval delay, void (^
 
 @end
 
+typedef struct {
+    NSInteger cellIndex;
+    CGFloat offset;
+} TOGridViewRowAnchor;
+
 @interface TOGridView (Layout)
 - (void)resetCellMetrics;
+- (void)rebuildRowOffsetsForRows:(NSIndexSet *)rows;
+- (CGFloat)offsetForRow:(NSInteger)row;
+- (TOGridViewRowAnchor)rowAnchorForBounds:(CGRect)bounds;
+- (void)restoreRowAnchor:(TOGridViewRowAnchor)anchor;
+- (void)refreshHeightsForRows:(NSIndexSet *)rows animated:(BOOL)animated;
 - (CGFloat)heightOfGridViewContent;
 - (CGSize)contentSizeOfScrollView;
 - (CGRect)footerViewFrame;
