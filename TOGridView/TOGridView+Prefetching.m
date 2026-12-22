@@ -42,6 +42,24 @@
 
 @implementation TOGridView (Prefetching)
 
+- (void)prunePreparedCellsOutsideRange:(NSRange)range
+{
+    for (NSNumber *key in _preparedCells.allKeys) {
+        if (NSLocationInRange(key.unsignedIntegerValue, range))
+            continue;
+        TOGridViewCell *cell = _preparedCells[key];
+        if (!cell)
+            continue;
+        // Unpublish before detaching. A view callback can invalidate the cache.
+        [_preparedCells removeObjectForKey:key];
+        if (cell.superview == self.cellContainerView) {
+            [cell removeFromSuperview];
+            cell.hidden = NO;
+        }
+        [self.recycledCells addObject:cell];
+    }
+}
+
 - (void)invalidateCellPreparation
 {
     _cellPreparationGeneration++;
@@ -50,10 +68,7 @@
     _cellPreparationDisplayLink = nil;
     _cellPreparationCandidates = nil;
     _preparedCellTraits = nil;
-    if (_preparedCells.count > 0) {
-        [self.recycledCells addObjectsFromArray:_preparedCells.allValues];
-        [_preparedCells removeAllObjects];
-    }
+    [self prunePreparedCellsOutsideRange:NSMakeRange(0, 0)];
 }
 
 - (void)resetCellPreparationBudget
@@ -106,13 +121,12 @@
         _preparingCellsUpwards = self.bounds.origin.y < _previousPreparationOffset;
     _previousPreparationOffset = self.bounds.origin.y;
 
-    for (NSNumber *key in _preparedCells.allKeys) {
-        if (!NSLocationInRange(key.unsignedIntegerValue, range)) {
-            TOGridViewCell *cell = _preparedCells[key];
-            if (cell != nil)
-                [self.recycledCells addObject:cell];
-            [_preparedCells removeObjectForKey:key];
-        }
+    NSUInteger generation = _cellPreparationGeneration;
+    [self prunePreparedCellsOutsideRange:range];
+    // Detaching a cell can trigger a reload or disable preparation mid-tick.
+    if (generation != _cellPreparationGeneration) {
+        _cellPreparationCandidates = nil;
+        return;
     }
     NSMutableArray<NSNumber *> *before = [NSMutableArray array];
     NSMutableArray<NSNumber *> *after = [NSMutableArray array];
@@ -174,6 +188,7 @@
     CGRect bounds = self.bounds;
     UITraitCollection *traits = self.traitCollection;
     __block TOGridViewCell *cell = nil;
+    __block BOOL attached = NO;
     BOOL animationsEnabled = UIView.areAnimationsEnabled;
     [UIView setAnimationsEnabled:NO];
     @try {
@@ -181,6 +196,13 @@
             cell = [self requestCellAtIndex:key.integerValue];
             if (generation == self->_cellPreparationGeneration) {
                 [self configureCell:cell atIndex:key.integerValue prepared:NO];
+                if (self.keepsPrefetchedCellsAttached && !cell.superview) {
+                    // Pay the hierarchy cost on this tick. Hidden cells cannot be
+                    // hit-tested or exposed to accessibility before promotion.
+                    cell.hidden = YES;
+                    [self.cellContainerView insertSubview:cell atIndex:0];
+                    attached = YES;
+                }
                 [cell setNeedsLayout];
                 [cell layoutIfNeeded];
             }
@@ -192,7 +214,8 @@
     if (generation == _cellPreparationGeneration)
         _estimatedCellPreparationDuration = MAX(0.001, MAX(CACurrentMediaTime() - start, _estimatedCellPreparationDuration * 0.9));
     if (generation == _cellPreparationGeneration && CGRectEqualToRect(bounds, self.bounds) &&
-        [traits isEqual:self.traitCollection] && cell.superview == nil) {
+        [traits isEqual:self.traitCollection] && self.visibleCells[key] == nil &&
+        cell.superview == (attached ? self.cellContainerView : nil)) {
         if (_preparedCells == nil)
             _preparedCells = [NSMutableDictionary dictionary];
         _preparedCells[key] = cell;
@@ -206,10 +229,14 @@
             _cellPreparationCandidates = nil;
         }
         return;
-    } else if (cell.superview == nil) {
-        // A callback may reload/disable the grid. Never publish that stale result.
-        [self.recycledCells addObject:cell];
     }
+    // An attachment or layout callback may have disabled preparation or reloaded.
+    if (attached && cell.superview == self.cellContainerView && self.visibleCells[key] != cell) {
+        [cell removeFromSuperview];
+        cell.hidden = NO;
+    }
+    if (cell && !cell.superview)
+        [self.recycledCells addObject:cell];
     [self updateCellPreparation];
 }
 

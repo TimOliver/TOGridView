@@ -1,4 +1,5 @@
 #import <XCTest/XCTest.h>
+#import <QuartzCore/QuartzCore.h>
 #import "TOGridView.h"
 
 @interface TOGridView (ScrollingTests)
@@ -262,6 +263,7 @@
 @interface TOGridView (UpdateRegressionTesting)
 - (void)layoutCells;
 - (void)layoutGridSubviews;
+- (void)prepareCellBeforeDeadline:(CFTimeInterval)deadline;
 - (NSInteger)indexOfCellAtPoint:(CGPoint)point;
 - (void)fireLongPressTimer:(NSTimer *)timer;
 @end
@@ -455,6 +457,42 @@
     self.variableRowDelegate.items = self.items;
     self.grid.delegate = self.variableRowDelegate;
     [self.grid reloadGrid];
+}
+- (TOGridViewCell *)prepareLastVariableRow
+{
+    [self useVariableRowHeights];
+    self.grid.frame = CGRectMake(0, 0, 300, 240);
+    [self.grid layoutIfNeeded];
+    self.allocatesCells = YES; // A fresh data-source request must yield a different cell.
+    self.grid.cellPrefetchingEnabled = YES;
+    for (NSUInteger i = 0; i < 3; i++)
+        [self.grid prepareCellBeforeDeadline:CACurrentMediaTime() + 1];
+    NSDictionary *prepared = [self.grid valueForKey:@"preparedCells"];
+    XCTAssertEqual(prepared.count, 3);
+    XCTAssertNotNil(prepared[@9]);
+    return prepared[@9];
+}
+- (void)testRepeatedHeightOnlyResizesKeepPreparedVariableRows
+{
+    TOGridViewCell *prepared = [self prepareLastVariableRow];
+    self.grid.frame = CGRectMake(0, 0, 300, 245);
+    self.grid.frame = CGRectMake(0, 0, 300, 270);
+    [self.grid layoutIfNeeded];
+    XCTAssertEqual([self.grid cellForIndex:9], prepared);
+    [self assertVisibleContent];
+}
+- (void)testHeightOnlyResizeDropsPreparedRowIfOnlyItsGeometryChanged
+{
+    TOGridViewCell *prepared = [self prepareLastVariableRow];
+    TOGridViewCell *first = [self.grid cellForIndex:0];
+    XCTAssertEqual(prepared.frame.size.height, 70);
+    self.items[9] = @2; // The last row now contains a tall cover.
+    self.grid.frame = CGRectMake(0, 0, 300, 270);
+    [self.grid layoutIfNeeded];
+    XCTAssertEqual([self.grid cellForIndex:0], first);
+    XCTAssertNotEqual([self.grid cellForIndex:9], prepared);
+    XCTAssertEqual([self.grid cellForIndex:9].frame.size.height, 120);
+    [self assertVisibleContent];
 }
 - (void)testAnimatedInsertionAndDeletionRegroupVariableHeightRows
 {

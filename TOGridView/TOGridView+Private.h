@@ -203,6 +203,7 @@ typedef struct {
 
 @interface TOGridView (Layout)
 - (void)resetCellMetrics;
+- (void)resetCellMetricsPreservingPreparedCells:(BOOL)preserve;
 - (void)rebuildRowOffsetsForRows:(NSIndexSet *)rows;
 - (CGFloat)offsetForRow:(NSInteger)row;
 - (TOGridViewRowAnchor)rowAnchorForBounds:(CGRect)bounds;
@@ -259,6 +260,7 @@ typedef struct {
 
 @interface TOGridView (Prefetching)
 - (void)invalidateCellPreparation;
+- (void)prunePreparedCellsOutsideRange:(NSRange)range;
 - (void)resetCellPreparationBudget;
 - (void)didReceiveMemoryWarning:(NSNotification *)notification;
 - (NSRange)cellPreparationRangeForVisibleRange:(NSRange)visibleRange;

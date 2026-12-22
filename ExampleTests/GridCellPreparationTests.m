@@ -14,8 +14,21 @@
 @property (nonatomic) NSUInteger reuseCount;
 @property (nonatomic) NSUInteger layoutCount;
 @property (nonatomic) NSUInteger stateUpdates;
+@property (nonatomic) NSUInteger attachments;
+@property (nonatomic, copy) void (^onAttach)(void);
+@property (nonatomic, copy) void (^onDetach)(void);
 @end
 @implementation PreparationCell
+- (void)didMoveToSuperview
+{
+    [super didMoveToSuperview];
+    if (self.superview) {
+        self.attachments++;
+        if (self.onAttach) self.onAttach();
+    } else if (self.onDetach) {
+        self.onDetach();
+    }
+}
 - (void)prepareForReuse { [super prepareForReuse]; self.reuseCount++; }
 - (void)layoutSubviews { [super layoutSubviews]; self.layoutCount++; }
 - (void)setEditing:(BOOL)value animated:(BOOL)animated { [super setEditing:value animated:animated]; self.stateUpdates++; }
@@ -66,6 +79,7 @@
 @property (nonatomic, copy) void (^onConfigure)(NSInteger index, PreparationCell *cell);
 @property (nonatomic) BOOL cellsCanEdit;
 @property (nonatomic) BOOL cellsCanMove;
+@property (nonatomic) BOOL disablePreparationOnEnd;
 @end
 
 @implementation GridCellPreparationTests
@@ -113,7 +127,11 @@
     return cell;
 }
 - (void)gridView:(TOGridView *)grid willDisplayCell:(TOGridViewCell *)cell atIndex:(NSInteger)index { [self.displayed addObject:@(index)]; }
-- (void)gridView:(TOGridView *)grid didEndDisplayingCell:(TOGridViewCell *)cell atIndex:(NSInteger)index { [self.ended addObject:@(index)]; }
+- (void)gridView:(TOGridView *)grid didEndDisplayingCell:(TOGridViewCell *)cell atIndex:(NSInteger)index
+{
+    [self.ended addObject:@(index)];
+    if (self.disablePreparationOnEnd) grid.cellPrefetchingEnabled = NO;
+}
 - (void)gridView:(TOGridView *)grid prefetchCellsAtIndices:(NSArray<NSNumber *> *)indices { [self.dataRequests addObject:indices]; }
 - (void)gridView:(TOGridView *)grid cancelPrefetchingForCellsAtIndices:(NSArray<NSNumber *> *)indices { [self.dataCancellations addObject:indices]; }
 - (NSDictionary<NSNumber *, PreparationCell *> *)preparedCells { return [self.grid valueForKey:@"preparedCells"] ?: @{}; }
@@ -138,7 +156,7 @@
         XCTAssertTrue(CGRectEqualToRect(cell.frame, [self.grid rectOfCellAtIndex:index]));
     }
 }
-- (void)testDisabledByDefaultAndNeverDefersVisibleCells
+- (void)testCellPrefetchingIsDisabledByDefaultAndNeverDefersVisibleCells
 {
     XCTAssertFalse(self.grid.cellPrefetchingEnabled);
     [self step];
@@ -147,8 +165,142 @@
     XCTAssertEqual(self.requests.count, 12);
     [self assertVisibleContent];
 }
+- (void)testPrefetchingAttachesHiddenCellsByDefaultAndKeepsThemAttachedOnReversal
+{
+    XCTAssertTrue(self.grid.keepsPrefetchedCellsAttached);
+    UIView *container = [self.grid cellForIndex:0].superview;
+    PreparationCell *first = (PreparationCell *)[self.grid cellForIndex:0];
+    NSUInteger attachments = first.attachments;
+    [self warmNextRow];
+    PreparationCell *ready = self.preparedCells[@12];
+    XCTAssertEqual(ready.superview, container);
+    XCTAssertEqual(ready.attachments, 1);
+    XCTAssertTrue(ready.hidden);
+    XCTAssertNil([ready hitTest:CGPointMake(10, 10) withEvent:nil]);
+    XCTAssertNil([self.grid cellForIndex:12]);
+    XCTAssertFalse([self.grid.visibleCellViews containsObject:ready]);
+    XCTAssertEqual(self.displayed.count, 0);
+    XCTAssertEqual(self.ended.count, 0);
+
+    [self scrollTo:80];
+    XCTAssertEqual([self.grid cellForIndex:12], ready);
+    XCTAssertFalse(ready.hidden);
+    XCTAssertEqual(ready.attachments, 1);
+    XCTAssertTrue(first.hidden);
+    XCTAssertEqual(first.superview, container);
+    XCTAssertEqualObjects(self.displayed, (@[@12, @13, @14]));
+    XCTAssertEqualObjects([self.ended sortedArrayUsingSelector:@selector(compare:)], (@[@0, @1, @2]));
+    [self scrollTo:0];
+    XCTAssertEqual([self.grid cellForIndex:0], first);
+    XCTAssertEqual(first.attachments, attachments);
+    XCTAssertFalse(first.hidden);
+    XCTAssertTrue(ready.hidden);
+    XCTAssertEqual(self.requests.count, 3);
+    [self assertVisibleContent];
+}
+- (void)testAttachedCacheStaysBoundedAndDetachesOnEviction
+{
+    UIView *container = [self.grid cellForIndex:0].superview;
+    [self warmNextRow];
+    for (NSNumber *offset in @[@80, @400, @160, @1600, @0]) {
+        [self scrollTo:offset.doubleValue];
+        for (NSUInteger i = 0; i < 6; i++) [self step];
+        XCTAssertLessThanOrEqual(self.preparedCells.count, 6);
+        XCTAssertEqual(container.subviews.count, self.grid.visibleCellViews.count + self.preparedCells.count);
+        for (TOGridViewCell *cell in self.preparedCells.allValues) {
+            XCTAssertTrue(cell.hidden);
+            XCTAssertEqual(cell.superview, container);
+        }
+        for (TOGridViewCell *cell in [self.grid valueForKey:@"recycledCells"])
+            XCTAssertNil(cell.superview);
+        [self assertVisibleContent];
+    }
+    self.grid.keepsPrefetchedCellsAttached = NO;
+    XCTAssertEqual(self.preparedCells.count, 0);
+    XCTAssertEqual(container.subviews.count, self.grid.visibleCellViews.count);
+    [self step];
+    XCTAssertNotNil(self.preparedCells[@12]);
+    XCTAssertNil(self.preparedCells[@12].superview);
+    self.grid.keepsPrefetchedCellsAttached = YES;
+    [self step];
+    XCTAssertEqual(self.preparedCells[@12].superview, container);
+}
+- (void)testEndDisplayingCanDisablePreparationWhileRecyclingARow
+{
+    [self warmNextRow];
+    self.disablePreparationOnEnd = YES;
+    [self scrollTo:80];
+    XCTAssertFalse(self.grid.cellPrefetchingEnabled);
+    XCTAssertEqual(self.preparedCells.count, 0);
+    XCTAssertEqual([self.grid cellForIndex:3].superview.subviews.count, self.grid.visibleCellViews.count);
+    [self assertVisibleContent];
+}
+- (void)testAttachmentCallbackCanDisablePreparationWithoutLeavingAnOrphan
+{
+    self.grid.cellPrefetchingEnabled = YES;
+    __weak PreparationGrid *grid = self.grid;
+    self.onConfigure = ^(NSInteger index, PreparationCell *cell) {
+        cell.onAttach = ^{ grid.cellPrefetchingEnabled = NO; };
+    };
+    [self step];
+    XCTAssertFalse(self.grid.cellPrefetchingEnabled);
+    XCTAssertEqual(self.preparedCells.count, 0);
+    XCTAssertEqual([self.grid cellForIndex:0].superview.subviews.count, self.grid.visibleCellViews.count);
+    [self assertVisibleContent];
+}
+- (void)testEvictionCallbackCanReloadTheGridWhileScrolling
+{
+    [self warmNextRow];
+    __weak PreparationGrid *grid = self.grid;
+    NSMutableArray *items = self.items;
+    self.preparedCells[@12].onDetach = ^{
+        [items removeAllObjects];
+        [grid reloadGrid];
+    };
+    [self scrollTo:800];
+    XCTAssertEqual(items.count, 0);
+    XCTAssertEqual(self.grid.visibleCellViews.count, 0);
+    XCTAssertEqual(self.preparedCells.count, 0);
+    XCTAssertEqual(self.requests.count, 3);
+}
+- (void)testEvictionCallbackCanStopTheCurrentPreparationTick
+{
+    [self warmNextRow];
+    __weak PreparationGrid *grid = self.grid;
+    self.preparedCells[@12].onDetach = ^{ grid.cellPrefetchingEnabled = NO; };
+    self.grid.contentOffset = CGPointMake(0, 800);
+    [self step];
+    XCTAssertFalse(self.grid.cellPrefetchingEnabled);
+    XCTAssertNil([self.grid valueForKey:@"cellPreparationDisplayLink"]);
+    XCTAssertEqual(self.preparedCells.count, 0);
+    XCTAssertEqual(self.requests.count, 3);
+}
+- (void)testAttachedCellsSurviveCompatibleResizesButNotReloadsOrMemoryWarnings
+{
+    [self warmNextRow];
+    PreparationCell *ready = self.preparedCells[@12];
+    [self.requests removeAllObjects];
+    self.grid.frame = CGRectMake(0, 0, 300, 310);
+    self.grid.frame = CGRectMake(0, 0, 300, 340);
+    [self.grid layoutIfNeeded];
+    XCTAssertEqual([self.grid cellForIndex:12], ready);
+    XCTAssertFalse(ready.hidden);
+    XCTAssertEqual(self.requests.count, 0);
+    [self step];
+    PreparationCell *next = self.preparedCells[@15];
+    XCTAssertNotNil(next.superview);
+    self.items[15] = @999;
+    [self.grid reloadCellAtIndex:15];
+    XCTAssertNil(next.superview);
+    [self step];
+    XCTAssertEqualObjects(self.preparedCells[@15].accessibilityValue, @"999");
+    [[NSNotificationCenter defaultCenter] postNotificationName:UIApplicationDidReceiveMemoryWarningNotification object:nil];
+    XCTAssertEqual(self.preparedCells.count, 0);
+    XCTAssertEqual([self.grid cellForIndex:0].superview.subviews.count, self.grid.visibleCellViews.count);
+}
 - (void)testOneDetachedLaidOutCellPerStepAndNoDisplayCallbacks
 {
+    self.grid.keepsPrefetchedCellsAttached = NO;
     self.grid.cellPrefetchingEnabled = YES;
     for (NSUInteger i = 0; i < 3; i++) {
         [self step];
@@ -253,6 +405,7 @@
 }
 - (void)testPreparedPromotionSkipsUnchangedStateSettersIncludingSelection
 {
+    self.grid.keepsPrefetchedCellsAttached = NO;
     self.grid.allowsSelectionDuringEditing = YES;
     [self.grid setEditing:YES animated:NO];
     [self.grid selectCellAtIndex:12 animated:NO];
@@ -312,6 +465,7 @@
 }
 - (void)testFastJumpsFillVisibleCellsAndKeepCacheBounded
 {
+    self.grid.keepsPrefetchedCellsAttached = NO;
     [self warmNextRow];
     for (NSNumber *offset in @[@800, @1600, @2400, @800, @80, @160, @240]) {
         [self scrollTo:offset.doubleValue];
@@ -335,8 +489,9 @@
     [self step];
     XCTAssertEqualObjects(self.requests, (@[@14]));
 }
-- (void)testHeightOnlyResizeRefreshesPreparedCellsAndRespectsTraitChanges
+- (void)testHeightOnlyResizeRefreshesDetachedCellsAndRespectsTraitChanges
 {
+    self.grid.keepsPrefetchedCellsAttached = NO;
     [self warmNextRow];
     [self.requests removeAllObjects];
     self.items[12] = @999;

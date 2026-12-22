@@ -26,9 +26,20 @@
 
 - (void)resetCellMetrics
 {
+    [self resetCellMetricsPreservingPreparedCells:NO];
+}
+
+- (void)resetCellMetricsPreservingPreparedCells:(BOOL)preserve
+{
     _cellLayoutGeneration++;
     _rowOffsets = nil;
-    [self invalidateCellPreparation];
+    if (preserve) {
+        // Reject any in-flight request. The next display tick recomputes candidates
+        // against the new bounds without losing ready cells or resetting the budget.
+        _cellPreparationGeneration++;
+    } else {
+        [self invalidateCellPreparation];
+    }
     [self schedulePrefetchUpdate];
     // Hold weak collaborators for this calculation. Missing optional metrics reset
     // to their defaults when the delegate changes or has been released.
@@ -318,12 +329,11 @@
         return;
     }
     
-    //work out the index range of which cells should be visible now
-    NSRange visibleCellRange = [self rangeOfVisibleCellsInBounds:self.bounds];
     if (_preparedCellTraits != nil && ![_preparedCellTraits isEqual:self.traitCollection]) {
         [self invalidateCellPreparation];
         [self schedulePrefetchUpdate];
     }
+    NSRange visibleCellRange = [self rangeOfVisibleCellsInBounds:self.bounds];
     NSUInteger generation = _cellLayoutGeneration;
     BOOL canReuseRange = self.draggingCell == nil && self.insertingCells == nil && !self.pauseCellLayout;
     if (canReuseRange && _hasReconciledCellRange && _reconciledCellLayoutGeneration == generation &&
@@ -343,12 +353,13 @@
     NSRange preparationRange = [self cellPreparationRangeForVisibleRange:visibleCellRange];
     // Prune synchronously so a series of scroll offsets in one run-loop turn cannot
     // accumulate prepared rows before the deferred scheduler gets a chance to run.
-    for (NSNumber *key in _preparedCells.allKeys) {
-        if (!NSLocationInRange(key.unsignedIntegerValue, preparationRange)) {
-            TOGridViewCell *cell = _preparedCells[key];
-            if (cell != nil)
-                [self.recycledCells addObject:cell];
-            [_preparedCells removeObjectForKey:key];
+    NSUInteger preparationGeneration = _cellPreparationGeneration;
+    if (_preparedCells.count) {
+        [self prunePreparedCellsOutsideRange:preparationRange];
+        // A detached view can reload the grid, invalidating this pass's indices.
+        if (generation != _cellLayoutGeneration) {
+            [self setNeedsLayout];
+            return;
         }
     }
     
@@ -363,13 +374,22 @@
             [self.delegate gridView:self didEndDisplayingCell:cell atIndex:index];
         
         [cell.layer removeAllAnimations];
-        [cell removeFromSuperview];
-        if (NSLocationInRange(index, preparationRange)) {
+        BOOL keep = NSLocationInRange(index, preparationRange) && preparationGeneration == self->_cellPreparationGeneration;
+        BOOL attached = keep && self.keepsPrefetchedCellsAttached;
+        if (attached)
+            cell.hidden = YES;
+        else
+            [cell removeFromSuperview];
+        if (keep && preparationGeneration == self->_cellPreparationGeneration) {
             if (self->_preparedCells == nil)
                 self->_preparedCells = [NSMutableDictionary dictionary];
             self->_preparedCells[key] = cell;
             self->_preparedCellTraits = self.traitCollection;
         } else {
+            if (attached) {
+                [cell removeFromSuperview];
+                cell.hidden = NO;
+            }
             [self.recycledCells addObject:cell];
         }
         

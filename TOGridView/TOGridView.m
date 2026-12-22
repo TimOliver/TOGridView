@@ -116,6 +116,7 @@ static const NSTimeInterval TOGridViewScrollAnimationDuration = 0.5;
         self.draggingOverIndex          = -1;
         self.draggingCellIndex          = -1;
         _prefetchRowCount               = 2;
+        _keepsPrefetchedCellsAttached   = YES;
         _estimatedCellPreparationDuration = 0.001;
         [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(didReceiveMemoryWarning:)
                                                    name:UIApplicationDidReceiveMemoryWarningNotification object:nil];
@@ -449,6 +450,15 @@ static const NSTimeInterval TOGridViewScrollAnimationDuration = 0.5;
     [self schedulePrefetchUpdate];
 }
 
+- (void)setKeepsPrefetchedCellsAttached:(BOOL)keepsPrefetchedCellsAttached
+{
+    if (_keepsPrefetchedCellsAttached == keepsPrefetchedCellsAttached)
+        return;
+    _keepsPrefetchedCellsAttached = keepsPrefetchedCellsAttached;
+    [self invalidateCellPreparation];
+    [self schedulePrefetchUpdate];
+}
+
 - (void)setPrefetchDataSource:(id<TOGridViewDataSourcePrefetching>)prefetchDataSource
 {
     if (_prefetchDataSource == prefetchDataSource)
@@ -591,12 +601,12 @@ static const NSTimeInterval TOGridViewScrollAnimationDuration = 0.5;
 }
 
 // Use the same geometry hooks as configureCell: so subclasses can depend on height.
-- (BOOL)visibleCellsMatchLayout
+- (BOOL)cellsMatchLayout:(NSDictionary<NSNumber *, TOGridViewCell *> *)cells
 {
-    for (NSNumber *key in self.visibleCells.allKeys) {
+    for (NSNumber *key in cells.allKeys) {
         NSInteger index = key.integerValue;
         CGRect frame = { [self originOfCellAtIndex:index], [self sizeOfCellAtIndex:index] };
-        if (!CGRectEqualToRect(self.visibleCells[key].frame, frame))
+        if (!CGRectEqualToRect(cells[key].frame, frame))
             return NO;
     }
     return YES;
@@ -636,11 +646,17 @@ static const NSTimeInterval TOGridViewScrollAnimationDuration = 0.5;
             [self invalidateVisibleCells];
 
         // Even a height-only resize can change delegate metrics and the minimum content size.
-        [self resetCellMetrics];
+        BOOL keepPrepared = canKeepCells && self.cellPrefetchingEnabled && self.keepsPrefetchedCellsAttached &&
+            (!_preparedCellTraits || [_preparedCellTraits isEqual:self.traitCollection]);
+        [self resetCellMetricsPreservingPreparedCells:keepPrepared];
         if (canKeepCells) {
+            BOOL matches = count == self.numberOfCells && columns == self.numberOfCellsPerRow &&
+                [self cellsMatchLayout:self.visibleCells];
+            // A variable row just outside the viewport may have changed independently.
+            if (matches && keepPrepared && ![self cellsMatchLayout:_preparedCells])
+                [self invalidateCellPreparation];
             // A reset advances the generation once. A callback may have invalidated it again.
-            if (count == self.numberOfCells && columns == self.numberOfCellsPerRow &&
-                [self visibleCellsMatchLayout] && _cellLayoutGeneration == generation + 1)
+            if (matches && _cellLayoutGeneration == generation + 1 && [_visibleCellTraits isEqual:self.traitCollection])
                 _reconciledCellLayoutGeneration = _cellLayoutGeneration;
             else
                 [self invalidateVisibleCells];

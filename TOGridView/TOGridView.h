@@ -131,6 +131,12 @@ NS_SWIFT_UI_ACTOR
    Independent of data prefetching; a single synchronous callback cannot be interrupted. */
 @property (nonatomic, getter=isCellPrefetchingEnabled) BOOL cellPrefetchingEnabled;
 
+/* Defaults to YES. When cellPrefetchingEnabled is YES, prepared cells stay hidden
+   in the view hierarchy and can survive compatible height-only resizes. Reload
+   affected items if their content depends on viewport height. Set this to NO
+   to keep prepared cells detached and discard them on resize. */
+@property (nonatomic) BOOL keepsPrefetchedCellsAttached;
+
 @property (nonatomic, strong, nullable) UIView      *headerView;                  /* A UIView placed at the top of the grid view. Set nil to remove. */
 @property (nonatomic, strong, nullable) UIView      *backgroundView;              /* A UIView placed behind the grid view and locked so it won't scroll */
 @property (nonatomic, strong, nullable) UIView      *footerView;                  /* A UIView placed at the bottom of the grid view. */
