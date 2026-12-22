@@ -4,10 +4,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.html).
 
-## Unreleased
+## 1.1.0 - 2026-12-22
 
 ### Added
-- Optional variable row heights via `gridView:heightForRowWithCellRange:` and a switch in the example app.
+- Set a shared height for each row with the optional `gridView:heightForRowWithCellRange:` delegate method. Column widths stay the same. Try it with the **Variable row heights** switch in the example app.
+- Use `keepsPrefetchedCellsAttached` to control whether prepared cells stay in the view hierarchy.
+
+### Changed
+- Cell preparation remains off by default. If you enable `cellPrefetchingEnabled`, the grid now attaches prepared cells while hidden to spread view insertion across display refreshes. `didMoveToWindow` can run before display. Set `gridView.keepsPrefetchedCellsAttached = NO` to keep the detached behaviour from 1.0.0.
+- When the grid's height changes without animation, it can reuse visible cells and attached prefetched cells if their layout and traits still match. Reload affected items if their content depends on the grid's height.
+
+### Fixed
+- Reordering preserves automatic safe-area insets. Drag scrolling, rotation and deletion now account for adjusted content insets.
+- Header and footer controls respond to touches again after a cell drag ends or is cancelled.
 
 ## 1.0.0 - 2026-12-20
 
