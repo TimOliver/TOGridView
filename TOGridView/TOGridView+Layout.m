@@ -559,8 +559,8 @@
         {
             CGPoint contentOffset = self.bounds.origin;
             
-            if (contentOffset.y < TOP_OFFSET) //reset back to 0 if it's rubber-banding at the top
-                [self setContentOffset:(CGPoint){0.0f, -self.contentInset.top} animated:NO];
+            if (contentOffset.y < TOP_OFFSET)
+                [self setContentOffset:CGPointMake(0, TOP_OFFSET) animated:NO];
             else if (contentOffset.y > BOTTOM_OFFSET) // reset if rubber-banding at the bottom (the end includes the bottom inset)
                 [self setContentOffset:CGPointMake(0, BOTTOM_OFFSET) animated:NO];
             else //just halt it where-ever it is right now.

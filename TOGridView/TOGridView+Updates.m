@@ -534,11 +534,8 @@ void TOGridViewAnimateReordering(NSTimeInterval delay, void (^animations)(void),
         [UIView animateWithDuration:0.30f animations:^{
             self.contentSize = [self contentSizeOfScrollView];
             
-            if (self.contentOffset.y + CGRectGetHeight(self.bounds) > self.contentSize.height) {
-                CGPoint contentOffset = self.contentOffset;
-                contentOffset.y = self.contentSize.height - CGRectGetHeight(self.bounds);
-                self.contentOffset = contentOffset;
-            }
+            if (self.contentOffset.y > BOTTOM_OFFSET)
+                self.contentOffset = CGPointMake(self.contentOffset.x, MAX(TOP_OFFSET, BOTTOM_OFFSET));
             
             if (self.footerView)
                 self.footerView.frame = [self footerViewFrame];

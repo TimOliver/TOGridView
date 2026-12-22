@@ -21,7 +21,6 @@
     [super viewDidLoad];
     self.title = @"TOGridView";
     self.view.backgroundColor = UIColor.systemBackgroundColor;
-    self.edgesForExtendedLayout = UIRectEdgeNone;
 
     UINavigationBarAppearance *appearance = [UINavigationBarAppearance new];
     [appearance configureWithOpaqueBackground];
@@ -43,7 +42,6 @@
 
     self.gridView = [[TOGridView alloc] initWithFrame:self.view.bounds withCellClass:TOGridViewTestCell.class];
     self.gridView.backgroundColor = UIColor.systemBackgroundColor;
-    self.gridView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
     self.gridView.accessibilityIdentifier = @"grid";
     self.gridView.delegate = self;
     self.gridView.dataSource = self;
@@ -119,8 +117,10 @@
 - (void)viewDidLayoutSubviews
 {
     [super viewDidLayoutSubviews];
-    // Use the window's available area. Explicit frames preserve the grid's rotation animation.
-    self.gridView.frame = UIEdgeInsetsInsetRect(self.view.bounds, self.view.safeAreaInsets);
+    // Keep columns clear of landscape cutouts. UIScrollView adjusts for the bars vertically.
+    UIEdgeInsets insets = self.view.safeAreaInsets;
+    insets.top = insets.bottom = 0;
+    self.gridView.frame = UIEdgeInsetsInsetRect(self.view.bounds, insets);
     [self.gridView layoutIfNeeded];
     NSRange range = self.gridView.visibleCellRange;
     for (NSUInteger i = 0; i < range.length; i++) {

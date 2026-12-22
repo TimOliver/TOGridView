@@ -266,6 +266,7 @@
 - (void)prepareCellBeforeDeadline:(CFTimeInterval)deadline;
 - (NSInteger)indexOfCellAtPoint:(CGPoint)point;
 - (void)fireLongPressTimer:(NSTimer *)timer;
+- (void)fireDragTimer:(id)timer;
 @end
 
 @interface GridFakeTouch : UITouch
@@ -651,6 +652,25 @@
 
 #pragma mark - Scrolling to cells
 
+- (void)testDeletingAtTheBottomKeepsTheLastRowAboveTheSafeArea
+{
+    UIViewController *controller = self.window.rootViewController;
+    controller.additionalSafeAreaInsets = UIEdgeInsetsMake(0, 0, 30, 0);
+    self.grid.frame = CGRectMake(0, CGRectGetHeight(controller.view.bounds) - 300, 300, 300);
+    self.grid.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentAutomatic;
+    [self.window layoutIfNeeded];
+    CGFloat bottom = self.grid.adjustedContentInset.bottom;
+    XCTAssertGreaterThanOrEqual(bottom, 30);
+    [self.grid scrollToCellAtIndex:59 toPosition:TOGridViewScrollPositionBottom animated:NO completed:nil];
+    [self.grid layoutIfNeeded];
+    XCTAssertEqualWithAccuracy(CGRectGetMaxY(self.grid.bounds) - bottom, 1600, 0.5);
+
+    // Removing the last cell leaves the other two cells in its row.
+    [self deleteItemsAtIndices:@[@59] animated:YES];
+    CGFloat visibleBottom = CGRectGetMaxY(self.grid.bounds) - bottom;
+    XCTAssertEqualWithAccuracy(CGRectGetMaxY([self.grid rectOfCellAtIndex:58]), visibleBottom, 0.5);
+}
+
 - (void)testScrollPositionsPlaceTheCellInsideTheInsetViewport
 {
     self.grid.contentInset = UIEdgeInsetsMake(20, 0, 30, 0);
@@ -742,6 +762,26 @@
 
 #pragma mark - Dragging
 
+- (void)testDraggingJustBelowTheSafeAreaScrollsTowardsTheFirstRow
+{
+    self.window.rootViewController.additionalSafeAreaInsets = UIEdgeInsetsMake(80, 0, 0, 0);
+    self.grid.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentAutomatic;
+    [self.window layoutIfNeeded];
+    self.grid.contentOffset = CGPointZero;
+    [self.grid layoutIfNeeded];
+    CGFloat top = self.grid.adjustedContentInset.top;
+    XCTAssertGreaterThanOrEqual(top, 80);
+    [self.grid setEditing:YES animated:NO];
+    GridFakeTouch *touch = [self beginDraggingCellAtIndex:6];
+    XCTAssertEqual(self.grid.adjustedContentInset.top, top);
+    touch.point = CGPointMake(50, top + 10);
+    [self.grid touchesMoved:[NSSet setWithObject:touch] withEvent:nil];
+    [self.grid fireDragTimer:nil];
+    XCTAssertLessThan(self.grid.contentOffset.y, 0);
+    [self.grid touchesCancelled:[NSSet setWithObject:touch] withEvent:nil];
+    XCTAssertTrue(self.grid.panGestureRecognizer.enabled);
+}
+
 - (void)testDraggingCellsCarriesTheSelectionWithItsItems
 {
     [self beginSelecting];
@@ -749,6 +789,7 @@
     GridFakeTouch *touch = [self beginDraggingCellAtIndex:0];
     [self moveTouch:touch toIndex:5];
     [self endTouch:touch];
+    XCTAssertTrue(self.grid.panGestureRecognizer.enabled);
     XCTAssertEqualObjects(self.items[5], @0);
     XCTAssertEqualObjects(self.grid.indicesOfSelectedCells, (@[@2, @5, @7]));
     XCTAssertEqualObjects([NSSet setWithArray:self.selectedItems], ([NSSet setWithArray:@[@0, @3, @7]]));

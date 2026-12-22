@@ -26,8 +26,8 @@
 #import "TOGridView.h"
 #import <QuartzCore/QuartzCore.h>
 
-#define TOP_OFFSET      -self.contentInset.top
-#define BOTTOM_OFFSET   (self.contentSize.height+(self.contentInset.bottom) - CGRectGetHeight(self.bounds))
+#define TOP_OFFSET      (-self.adjustedContentInset.top)
+#define BOTTOM_OFFSET   (self.contentSize.height + self.adjustedContentInset.bottom - CGRectGetHeight(self.bounds))
 
 FOUNDATION_EXPORT const NSTimeInterval TOGridViewReorderSpringDuration __attribute__((visibility("hidden")));
 FOUNDATION_EXPORT const NSTimeInterval TOGridViewReorderStaggerDelay __attribute__((visibility("hidden")));
@@ -193,6 +193,7 @@ FOUNDATION_EXPORT void TOGridViewAnimateReordering(NSTimeInterval delay, void (^
 
 /* Timer link added to the main run-loop so we can animate the view scrolling */
 @property (nonatomic, strong) CADisplayLink *dragScrollTimerLink;
+@property (nonatomic) BOOL panEnabledBeforeDrag;
 
 @end
 

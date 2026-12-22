@@ -7,6 +7,29 @@
 
 @implementation ExampleLayoutTests
 
+- (void)testVerticalSafeAreaChangesAdjustTheContentWithoutResizingTheGrid
+{
+    UIWindowScene *scene = (UIWindowScene *)UIApplication.sharedApplication.connectedScenes.anyObject;
+    UIWindow *window = [[UIWindow alloc] initWithWindowScene:scene];
+    TOGridViewViewController *controller = [TOGridViewViewController new];
+    window.rootViewController = [[UINavigationController alloc] initWithRootViewController:controller];
+    window.hidden = NO;
+    [window layoutIfNeeded];
+
+    TOGridView *grid = [controller valueForKey:@"gridView"];
+    CGFloat height = CGRectGetHeight(window.bounds);
+    CGFloat top = grid.adjustedContentInset.top;
+    XCTAssertEqualWithAccuracy(CGRectGetHeight(grid.frame), height, 0.5);
+    XCTAssertGreaterThan(top, 0);
+    XCTAssertEqualWithAccuracy(grid.contentOffset.y, -top, 0.5);
+
+    controller.additionalSafeAreaInsets = UIEdgeInsetsMake(58, 0, 0, 0);
+    [window layoutIfNeeded];
+    XCTAssertEqualWithAccuracy(CGRectGetHeight(grid.frame), height, 0.5);
+    XCTAssertEqualWithAccuracy(grid.adjustedContentInset.top, top + 58, 0.5);
+    window.hidden = YES;
+}
+
 - (void)testHeaderSwitchTogglesVariableRowHeights
 {
     TOGridViewViewController *controller = [TOGridViewViewController new];

@@ -242,8 +242,9 @@
         [self.cellContainerView bringSubviewToFront:self.draggingCell];
         [self setCell:self.draggingCell atIndex:self.draggingCellIndex dragging:YES animated:YES];
         
-        //disable the scrollView
-        [self setScrollEnabled:NO];
+        // Disabling the scroll view itself can remove UIKit's automatic safe-area insets.
+        self.panEnabledBeforeDrag = self.panGestureRecognizer.enabled;
+        self.panGestureRecognizer.enabled = NO;
         
         //disable the cell layout
         self.pauseCellLayout = YES;
@@ -279,11 +280,12 @@
         
         //Determine if the touch location is within the scroll boundaries at either the top or bottom
         BOOL startAnimating = NO;
+        UIEdgeInsets insets = self.adjustedContentInset;
 
         //If we're scrolling at the top
-        if (self.contentOffset.y > TOP_OFFSET && panPoint.y < self.dragScrollBoundaryDistance + self.contentInset.top) {
+        if (self.contentOffset.y > TOP_OFFSET && panPoint.y < self.dragScrollBoundaryDistance + insets.top) {
             NSInteger minPoint = self.dragScrollBoundaryDistance;
-            NSInteger adjustedPanPoint = panPoint.y - self.contentInset.top;
+            NSInteger adjustedPanPoint = panPoint.y - insets.top;
             adjustedPanPoint = MAX(adjustedPanPoint, 0);
             
             self.dragScrollBias = -(self.dragScrollMaxVelocity * (1.0f - ((CGFloat)adjustedPanPoint / (CGFloat)minPoint)));
@@ -292,10 +294,10 @@
         }
         
         //we're scrolling at the bottom
-        if (self.contentOffset.y < BOTTOM_OFFSET && panPoint.y > (CGRectGetHeight(self.bounds) - self.contentInset.bottom) - self.dragScrollBoundaryDistance) {
+        if (self.contentOffset.y < BOTTOM_OFFSET && panPoint.y > (CGRectGetHeight(self.bounds) - insets.bottom) - self.dragScrollBoundaryDistance) {
             NSInteger maxPoint = CGRectGetHeight(self.bounds);
             NSInteger minPoint = maxPoint - self.dragScrollBoundaryDistance;
-            NSInteger adjustedPanPoint = panPoint.y + self.contentInset.bottom;
+            NSInteger adjustedPanPoint = panPoint.y + insets.bottom;
             adjustedPanPoint = MIN(adjustedPanPoint, maxPoint);
             
             self.dragScrollBias = (self.dragScrollMaxVelocity * (((CGFloat)(adjustedPanPoint-minPoint) / (CGFloat)(maxPoint-minPoint))));
@@ -444,7 +446,7 @@
             self.draggingCellIndex  = -1;
             
             //re-enable scrolling
-            [self setScrollEnabled:YES];
+            self.panGestureRecognizer.enabled = self.panEnabledBeforeDrag;
             
             //enable the cell layout
             self.pauseCellLayout = NO;
@@ -532,7 +534,7 @@
     self.draggingCellIndex = -1;
     
     //restore the scroll view
-    [self setScrollEnabled:YES];
+    self.panGestureRecognizer.enabled = self.panEnabledBeforeDrag;
     self.pauseCellLayout = NO;
     
     //kill the scrolling timer
