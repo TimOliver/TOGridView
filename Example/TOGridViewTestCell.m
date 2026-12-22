@@ -62,7 +62,9 @@
     CGFloat pixel = 1.0 / MAX(self.traitCollection.displayScale, 1.0);
     CGFloat leading = self.editing ? 52 : 16;
     CGFloat trailing = self.editing ? 48 : 16;
-    self.textLabel.frame = CGRectMake(leading, 0, MAX(0, width - leading - trailing), height);
+    CGFloat labelHeight = MIN(height, ceil(self.textLabel.font.lineHeight));
+    CGFloat labelY = floor((height - labelHeight) / 2);
+    self.textLabel.frame = CGRectMake(leading, labelY, MAX(0, width - leading - trailing), labelHeight);
     self.selectionIndicator.frame = CGRectMake(16, floor((height - 24) / 2), 24, 24);
     self.reorderIndicator.frame = CGRectMake(width - 36, floor((height - 20) / 2), 20, 20);
     self.bottomSeparator.frame = CGRectMake(16, height - pixel, MAX(0, width - 16), pixel);
