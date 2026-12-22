@@ -28,7 +28,7 @@
 - (CGSize)sizeOfCellAtIndex:(NSInteger)index
 {
     CGSize size = [super sizeOfCellAtIndex:index];
-    return CGSizeMake(size.width - 2, size.height - 1);
+    return CGSizeMake(size.width - 2, size.height - (self.bounds.size.height > 300 ? 10 : 1));
 }
 @end
 
@@ -127,6 +127,41 @@
     XCTAssertEqual(self.endedDisplays, 3);
     [self assertVisibleContent];
 }
+- (void)testHeightOnlyResizeReusesOverlapAndDisplaysOnlyNewRows
+{
+    TOGridViewCell *first = [self.grid cellForIndex:0];
+    self.configurations = self.endedDisplays = 0;
+    // Several frame assignments can arrive before UIKit lays out the grid.
+    self.grid.frame = CGRectMake(0, 0, 300, 305);
+    self.grid.frame = CGRectMake(0, 0, 300, 310);
+    [self.grid layoutSubviews];
+    [self assertVisibleContent];
+    XCTAssertEqual(self.configurations, 0);
+
+    self.grid.frame = CGRectMake(0, 0, 300, 340);
+    [self.grid layoutSubviews];
+    [self assertVisibleContent];
+    XCTAssertEqual(self.configurations, 3);
+    XCTAssertEqual(self.endedDisplays, 0);
+
+    self.grid.frame = CGRectMake(0, 0, 300, 300);
+    [self.grid layoutSubviews];
+    [self assertVisibleContent];
+    XCTAssertEqual(self.configurations, 3);
+    XCTAssertEqual(self.endedDisplays, 3);
+    XCTAssertEqual([self.grid cellForIndex:0], first);
+}
+- (void)testHeightOnlyResizeRefreshesCellsWhenTheItemCountChanges
+{
+    [self.items removeObjectAtIndex:0];
+    self.grid.frame = CGRectMake(0, 0, 300, 310);
+    [self.grid layoutSubviews];
+    [self assertVisibleContent];
+    [self.items removeAllObjects];
+    self.grid.frame = CGRectMake(0, 0, 300, 300);
+    [self.grid layoutSubviews];
+    XCTAssertEqual(self.grid.visibleCellViews.count, 0);
+}
 - (void)testSameCountReloadAndSingleCellReloadRefreshContent
 {
     self.items[0] = @999;
@@ -216,6 +251,9 @@
     [self.grid reloadGrid];
     XCTAssertTrue(CGRectEqualToRect([self.grid rectOfCellAtIndex:0], CGRectMake(3, 4, 98, 79)));
     XCTAssertTrue(CGRectEqualToRect([self.grid cellForIndex:0].frame, CGRectMake(3, 4, 98, 79)));
+    self.grid.frame = CGRectMake(0, 0, 300, 310);
+    [self.grid layoutSubviews];
+    XCTAssertTrue(CGRectEqualToRect([self.grid cellForIndex:0].frame, CGRectMake(3, 4, 98, 70)));
     [self assertVisibleContent];
 }
 @end
@@ -610,6 +648,24 @@
 }
 
 #pragma mark - Selection setup
+
+- (void)testHeightOnlyResizeKeepsEditingCellsAndSelection
+{
+    [self beginSelecting];
+    [self.grid selectCellAtIndex:2 animated:NO];
+    [self.grid layoutSubviews];
+    [self.displayed removeAllObjects];
+    TOGridViewCell *selected = [self.grid cellForIndex:2];
+    self.grid.frame = CGRectMake(0, 0, 300, 340);
+    [self.grid layoutSubviews];
+    XCTAssertEqualObjects(self.displayed, (@[@12, @13, @14]));
+    XCTAssertEqual([self.grid cellForIndex:2], selected);
+    XCTAssertTrue(selected.selected);
+    XCTAssertTrue(selected.editing);
+    XCTAssertTrue([self.grid cellForIndex:12].editing);
+    [self assertVisibleSelectionMatchesModel];
+    [self assertVisibleContent];
+}
 
 - (void)testSelectionWorksWhenEnabledAfterEditingBegins
 {

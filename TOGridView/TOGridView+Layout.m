@@ -380,6 +380,8 @@
     /* Only proceed with the following code if the number of visible cells is lower than it should be. */
     /* This code produces the most latency, so minimizing its call frequency is critical */
     if (self.visibleCells.count < visibleCellRange.length) {
+        if (self.visibleCells.count == 0)
+            _visibleCellTraits = self.traitCollection;
         for (NSInteger i = 0; i < visibleCellRange.length; i++)
         {
             NSInteger index = visibleCellRange.location+i;

@@ -77,7 +77,9 @@ For Swift, the custom initializer is `TOGridView(frame:cellClass:)` and scroll p
 
 The unit-test target includes a Swift 6 client that checks these imports and implements the callbacks with main-actor state.
 
-During scrolling, the grid skips cell reconciliation while the visible range and layout state are unchanged. Reloads, edits, and geometry changes invalidate this shortcut; the scroll container still updates normally. The reuse pool removes cells from its end, and reuse order is unspecified. Public geometry methods remain overridable.
+During scrolling, the grid skips cell reconciliation while the visible range and layout state are unchanged. The scroll container still updates normally. The reuse pool removes cells from its end, and reuse order is unspecified. Public geometry methods remain overridable.
+
+When only the viewport height changes without animation, the grid remeasures the layout and can keep visible cells whose frames are unchanged. Cells entering or leaving the viewport follow the usual display callbacks. If your cell content depends on viewport height, explicitly reload the affected cells when that content changes.
 
 When a reliable previous range overlaps the new viewport, incoming-cell lookup skips the unchanged overlap. Recycling still checks the visible cell dictionary, and invalidated layout or active updates use the full lookup path. Cell preparation rebuilds candidates once per successful preparation tick and stops immediately after the last candidate.
 

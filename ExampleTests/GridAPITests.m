@@ -124,6 +124,33 @@
     XCTAssertEqual(grid.contentOffset.y, 94);
 }
 
+- (void)testHeightOnlyResizeRemeasuresVariableRowsAndUpdatesShortContent
+{
+    GridRowProvider *provider = [GridRowProvider new];
+    provider.heights = @[@40, @40, @60, @60];
+    GridAPITestLegacyGrid *grid = [[GridAPITestLegacyGrid alloc] initWithFrame:CGRectMake(0, 0, 320, 300)];
+    grid.headerView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 320, 30)];
+    grid.footerView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 320, 20)];
+    grid.dataSource = provider;
+    grid.delegate = provider;
+    [grid reloadGrid];
+    grid.dequeueCount = 0;
+    grid.frame = CGRectMake(0, 0, 320, 360);
+    [grid layoutSubviews];
+    XCTAssertEqual(grid.dequeueCount, 0);
+    XCTAssertEqual(grid.contentSize.height, 390);
+    XCTAssertEqual(grid.footerView.frame.origin.y, 170);
+
+    // Changing the distribution can move cells even when the total stays the same.
+    provider.heights = @[@80, @80, @20, @20];
+    grid.frame = CGRectMake(0, 0, 320, 300);
+    [grid layoutSubviews];
+    XCTAssertEqual([grid cellForIndex:0].frame.size.height, 80);
+    XCTAssertEqual([grid cellForIndex:2].frame.origin.y, 134);
+    XCTAssertEqual([grid cellForIndex:2].frame.size.height, 20);
+    XCTAssertEqual(grid.contentSize.height, 330);
+}
+
 - (void)testShorteningTheTopRowKeepsItsItemsVisibleOnReloadAndResize
 {
     GridRowProvider *provider = [GridRowProvider new];

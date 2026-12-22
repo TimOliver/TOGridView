@@ -92,6 +92,7 @@ FOUNDATION_EXPORT void TOGridViewAnimateReordering(NSTimeInterval delay, void (^
     NSUInteger _cellLayoutGeneration;
     NSUInteger _reconciledCellLayoutGeneration;
     BOOL _hasReconciledCellRange;
+    UITraitCollection *_visibleCellTraits;
 
     NSMutableIndexSet *_prefetchedIndices;
     __weak id<TOGridViewDataSourcePrefetching> _prefetchRequestSource;

@@ -74,6 +74,8 @@
 
 - (void)setShowsTrailingSeparator:(BOOL)showsTrailingSeparator
 {
+    if (_showsTrailingSeparator == showsTrailingSeparator)
+        return;
     _showsTrailingSeparator = showsTrailingSeparator;
     [self setNeedsLayout];
 }

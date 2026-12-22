@@ -335,6 +335,25 @@
     [self step];
     XCTAssertEqualObjects(self.requests, (@[@14]));
 }
+- (void)testHeightOnlyResizeRefreshesPreparedCellsAndRespectsTraitChanges
+{
+    [self warmNextRow];
+    [self.requests removeAllObjects];
+    self.items[12] = @999;
+    self.grid.frame = CGRectMake(0, 0, 300, 340);
+    [self.grid layoutIfNeeded];
+    XCTAssertEqualObjects(self.requests, (@[@12, @13, @14]));
+    [self assertVisibleContent];
+
+    self.grid.overrideUserInterfaceStyle = self.grid.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark ?
+        UIUserInterfaceStyleLight : UIUserInterfaceStyleDark;
+    if (@available(iOS 17.0, *)) [self.grid updateTraitsIfNeeded];
+    [self.requests removeAllObjects];
+    self.grid.frame = CGRectMake(0, 0, 300, 300);
+    [self.grid layoutIfNeeded];
+    XCTAssertEqual(self.requests.count, 12);
+    [self assertVisibleContent];
+}
 - (void)testReloadInsertionDeletionAndResizeInvalidatePreparedContent
 {
     [self warmNextRow];

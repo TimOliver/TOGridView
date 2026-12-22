@@ -109,6 +109,22 @@
     XCTAssertFalse([[self.cell valueForKey:@"reorderIndicator"] isHidden]);
 }
 
+- (void)testUnchangedTrailingSeparatorDoesNotTriggerLayout
+{
+    UIView *separator = [self.cell valueForKey:@"trailingSeparator"];
+    XCTAssertTrue(separator.hidden);
+    for (NSNumber *visible in @[@YES, @NO]) {
+        self.cell.showsTrailingSeparator = visible.boolValue;
+        [self.cell layoutIfNeeded];
+        XCTAssertEqual(separator.hidden, !visible.boolValue);
+
+        NSUInteger layouts = self.cell.layoutCount;
+        self.cell.showsTrailingSeparator = visible.boolValue;
+        [self.cell layoutIfNeeded];
+        XCTAssertEqual(self.cell.layoutCount, layouts);
+    }
+}
+
 - (void)testUnchangedSettledEditingDoesNotForceMoreLayout
 {
     for (NSNumber *editing in @[@YES, @NO]) {

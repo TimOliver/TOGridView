@@ -590,6 +590,18 @@ static const NSTimeInterval TOGridViewScrollAnimationDuration = 0.5;
         [self insertSubview:backgroundView atIndex:0];
 }
 
+// Use the same geometry hooks as configureCell: so subclasses can depend on height.
+- (BOOL)visibleCellsMatchLayout
+{
+    for (NSNumber *key in self.visibleCells.allKeys) {
+        NSInteger index = key.integerValue;
+        CGRect frame = { [self originOfCellAtIndex:index], [self sizeOfCellAtIndex:index] };
+        if (!CGRectEqualToRect(self.visibleCells[key].frame, frame))
+            return NO;
+    }
+    return YES;
+}
+
 - (void)setFrame:(CGRect)frame
 {
     CGRect previousBounds = self.bounds;
@@ -600,6 +612,13 @@ static const NSTimeInterval TOGridViewScrollAnimationDuration = 0.5;
     if (CGSizeEqualToSize(previousBounds.size, self.bounds.size))
         return;
 
+    // Check before finishing updates, while we can still recognise a pending edit or drag.
+    BOOL canKeepCells = previousBounds.size.width == self.bounds.size.width &&
+        !self.draggingCell && !self.insertingCells && !self.deletingCells &&
+        !self.pauseCellLayout && !self.freezeLayoutSubviews && !_prefetchNeedsDataSourceReload &&
+        _hasReconciledCellRange && _reconciledCellLayoutGeneration == _cellLayoutGeneration &&
+        [_visibleCellTraits isEqual:self.traitCollection];
+
     [self finishInsertion];
     [self finishDeletion];
 
@@ -607,13 +626,25 @@ static const NSTimeInterval TOGridViewScrollAnimationDuration = 0.5;
     if (self.editing)
         [self cancelDraggingCell];
     
-    /* If the frame changes, and we're NOT animating, invalidate all of the visible cells and reload the view */
-    /* If we ARE animating (eg, orientation change), this will be handled in layoutSubviews. */
+    // Animated bounds changes (such as rotation) are handled in layoutSubviews.
     if (self.boundsChangeAnimation == nil)
     {
         TOGridViewRowAnchor anchor = _gridViewFlags.delegateHeightForRow ? [self rowAnchorForBounds:previousBounds] : (TOGridViewRowAnchor){NSNotFound, 0};
-        [self invalidateVisibleCells];
+        NSInteger count = self.numberOfCells, columns = self.numberOfCellsPerRow;
+        NSUInteger generation = _cellLayoutGeneration;
+        if (!canKeepCells)
+            [self invalidateVisibleCells];
+
+        // Even a height-only resize can change delegate metrics and the minimum content size.
         [self resetCellMetrics];
+        if (canKeepCells) {
+            // A reset advances the generation once. A callback may have invalidated it again.
+            if (count == self.numberOfCells && columns == self.numberOfCellsPerRow &&
+                [self visibleCellsMatchLayout] && _cellLayoutGeneration == generation + 1)
+                _reconciledCellLayoutGeneration = _cellLayoutGeneration;
+            else
+                [self invalidateVisibleCells];
+        }
         [self restoreRowAnchor:anchor];
     }
     else {
